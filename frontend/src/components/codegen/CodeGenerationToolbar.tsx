@@ -49,7 +49,7 @@ export const CodeGenerationToolbar: React.FC<Props> = ({
 
   const quickPrompts = [
     { label: '📱 Make Responsive', prompt: 'Add responsive flex/grid layouts and mobile-first Tailwind breakpoints' },
-    { label: '🎨 Dark Glow Theme', prompt: 'Apply dark obsidian theme with glowing cyan borders and soft shadows' },
+    { label: '🎨 Refine color tokens', prompt: 'Use a restrained, accessible color palette with consistent design tokens' },
     { label: '♿ WCAG Accessible', prompt: 'Add proper ARIA labels, roles, and keyboard navigation to all interactive elements' },
     { label: '✨ Add Spring Motion', prompt: 'Integrate Framer Motion spring animations on hover and mount' },
     { label: '🛡️ Strict TS Props', prompt: 'Define strict TypeScript interfaces for all component props with documentation' },
@@ -64,18 +64,18 @@ export const CodeGenerationToolbar: React.FC<Props> = ({
   }
 
   return (
-    <div className="hidden lg:flex border-r border-white/10 bg-[#090c16]/95 w-80 flex-col overflow-hidden shrink-0">
+    <div className="flex w-full max-h-[42vh] shrink-0 flex-col overflow-hidden border-b border-white/10 bg-[#090c16]/95 lg:max-h-none lg:w-80 lg:border-b-0 lg:border-r">
       {/* Top Header Actions */}
       <div className="p-4 border-b border-white/10 space-y-3 bg-[#0c101d]">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-cyan-400 animate-pulse" />
             <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-slate-200">
-              AI Workspace
+              Code workspace
             </h2>
           </div>
           <span className="text-[10px] font-mono text-cyan-300 bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-500/20">
-            Gemini 2.5
+            AI code generation
           </span>
         </div>
 
@@ -141,7 +141,7 @@ export const CodeGenerationToolbar: React.FC<Props> = ({
                   <button
                     key={qp.label}
                     onClick={() => onPromptRefine ? onPromptRefine(qp.prompt) : onOptimize('responsiveness')}
-                    disabled={isGenerating || isOptimizing}
+                    disabled={isGenerating || isOptimizing || !currentVersionId}
                     className="w-full text-left p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 hover:border-indigo-500/30 text-xs text-slate-300 transition-all flex items-center justify-between group"
                   >
                     <span>{qp.label}</span>
@@ -165,7 +165,7 @@ export const CodeGenerationToolbar: React.FC<Props> = ({
               />
               <button
                 type="submit"
-                disabled={!customPrompt.trim() || isGenerating || isOptimizing}
+                disabled={!customPrompt.trim() || isGenerating || isOptimizing || !currentVersionId}
                 className="w-full mt-2 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium transition-colors shadow"
               >
                 Apply Prompt Update
@@ -179,7 +179,7 @@ export const CodeGenerationToolbar: React.FC<Props> = ({
           <OptimizationPanel
             onOptimize={onOptimize}
             isOptimizing={isOptimizing}
-            disabled={disabled || isGenerating}
+            disabled={disabled || isGenerating || !currentVersionId}
           />
         )}
 

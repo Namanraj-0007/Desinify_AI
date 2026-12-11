@@ -500,7 +500,7 @@ FRONTEND_URL=http://localhost:5073
 # Google OAuth Credentials
 GOOGLE_CLIENT_ID=your_google_client_id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your_google_client_secret
-GOOGLE_REDIRECT_URI=http://localhost:8000/api/auth/google/callback
+GOOGLE_REDIRECT_URI=http://localhost:5073/auth/google/callback
 
 # AI Vision & Code Synthesis Engine
 GEMINI_API_KEY=your_gemini_api_key_here
@@ -560,13 +560,13 @@ Designify AI uses a secure browser redirect flow:
                ▼
    Google Consent Screen
                │
-               ▼ (Redirects to backend callback)
-http://localhost:8000/api/auth/google/callback?code=...
+               ▼ (Redirects to frontend callback)
+${FRONTEND_URL}/auth/google/callback?code=...&state=...
                │
-               ▼ (Backend exchanges code, issues JWT, and 302 redirects)
-${FRONTEND_URL}/auth/callback?token=<jwt>
+               ▼ (Frontend sends code and signed state to the API)
+/api/auth/google/callback
                │
-               ▼ (Frontend stores JWT in AuthContext & localStorage)
+               ▼ (Backend validates state and verified Google email; returns JWT)
 Dashboard (/dashboard)
 ```
 
@@ -577,10 +577,9 @@ In your [Google Cloud Console](https://console.cloud.google.com/apis/credentials
 2. Under **OAuth 2.0 Client IDs**, select your web application client.
 3. Under **Authorized redirect URIs**, ensure you have:
    ```text
-   http://localhost:8000/api/auth/google/callback
+   http://localhost:5073/auth/google/callback
    ```
-4. **Do you need to change the redirect URI in Google Cloud Console?**
-   **No!** Google sends the user to the backend callback, which validates the code and seamlessly redirects the browser to `${FRONTEND_URL}/auth/callback?token=...`.
+4. Set `GOOGLE_REDIRECT_URI` to the same frontend callback URL. The callback page exchanges the code through the backend API and stores the returned session.
 
 ---
 
@@ -593,7 +592,7 @@ All primary routes are prefixed with `/api`.
 | `POST` | `/api/auth/signup` | Register a new user account with email & password | No |
 | `POST` | `/api/auth/login` | Authenticate with credentials and receive a JWT access token | No |
 | `GET` | `/api/auth/google/start` | Retrieve Google OAuth authorization URL & state | No |
-| `GET` | `/api/auth/google/callback` | Google OAuth callback; exchanges code & redirects browser to frontend | No |
+| `GET` | `/api/auth/google/callback` | Validates signed state and exchanges the Google authorization code | No |
 | `POST` | `/api/figma/parse` | Parse public Figma file or frame into visual layout AST | Yes |
 | `GET` | `/api/projects` | List all saved user generation projects | Yes |
 | `POST` | `/api/projects` | Create or save a new code generation project | Yes |

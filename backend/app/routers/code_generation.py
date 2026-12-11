@@ -13,7 +13,6 @@ from bson import ObjectId
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse, Response
-from starlette.responses import StreamingResponse as StarletteStreamingResponse
 
 from app.routers.utils.auth import get_current_user_id
 from app.schemas.code_generation import (
@@ -31,7 +30,7 @@ from app.services.code_generation_service import (
     optimize_generation,
     export_code,
 )
-from app.services.zip_service import create_project_zip, get_zip_filename
+from app.services.zip_service import create_project_zip, create_tar_archive, get_zip_filename, get_tar_filename
 from app.services.mongo import get_db, get_collection
 
 logger = logging.getLogger(__name__)
@@ -267,6 +266,7 @@ async def regenerate(
             },
             improvement_type=payload.improvement_type,
             framework=payload.framework,
+            custom_prompt=payload.prompt,
         )
 
         existing_count = await code_generations_collection.count_documents(
@@ -283,7 +283,7 @@ async def regenerate(
             "framework": payload.framework,
             "typescript": prev.get("typescript", True),
             "tailwind": prev.get("tailwind", True),
-            "optimization_level": f"optimized-{payload.improvement_type}",
+            "optimization_level": f"optimized-{'custom' if payload.prompt else payload.improvement_type}",
             "frame_ids": prev.get("frame_ids", []),
             "files": optimized["files"],
             "folder_structure": optimized["folder_structure"],
@@ -383,6 +383,32 @@ async def export_generation_zip(
     except Exception as e:
         logger.exception("ZIP export failed")
         raise HTTPException(status_code=500, detail=f"ZIP export failed: {str(e)}")
+
+
+@router.post("/export-tar")
+async def export_generation_tar(
+    payload: ExportRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Download a generated project as a gzip-compressed tar archive."""
+    try:
+        generation_id = ObjectId(payload.generation_id)
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail="Generation not found") from exc
+
+    gen = await code_generations_collection.find_one(
+        {"_id": generation_id, "user_id": user_id}
+    )
+    if not gen:
+        raise HTTPException(status_code=404, detail="Generation not found")
+
+    archive = create_tar_archive(gen.get("files", []))
+    filename = get_tar_filename(gen.get("project_name", "designify-project"), gen.get("version_number", 1))
+    return Response(
+        content=archive,
+        media_type="application/gzip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/{generation_id}", response_model=GenerationVersion)

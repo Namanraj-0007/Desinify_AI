@@ -439,7 +439,7 @@ async def _fallback_generate(
     files.append({"path": "src/pages/HomePage.tsx", "content": _generate_home_page(components)})
     files.append({"path": "src/pages/NotFoundPage.tsx", "content": _generate_not_found()})
     files.append({"path": "src/contexts/ThemeContext.tsx", "content": _generate_theme_context()})
-    files.append({"path": "src/components/ui/button.tsx", "content": _generate_shadcn_button()})
+    files.append({"path": "src/components/ui/Button.tsx", "content": _generate_shadcn_button()})
     files.append({"path": "src/components/ui/card.tsx", "content": _generate_shadcn_card()})
 
     folder_structure = _build_folder_structure(files)
@@ -465,6 +465,7 @@ async def optimize_generation(
     previous_generation: Dict[str, Any],
     improvement_type: str,
     framework: str = "react",
+    custom_prompt: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Optimize or regenerate previously generated code using LLM."""
     files = previous_generation.get('files', [])
@@ -472,15 +473,14 @@ async def optimize_generation(
     for f in files:
         current_content += f"FILE: {f['path']}\n```\n{f['content']}\n```\n\n"
 
-    system_prompt = f"""You are a Principal Frontend Engineer reviewing and optimizing generated React code.
+    instruction = (custom_prompt or '').strip() or improvement_type
+    system_prompt = f"""You are a senior frontend engineer updating an existing {framework} project.
 
-Current improvement request: {improvement_type}
+Requested change: {instruction}
 
-Apply these optimizations and return the complete updated files using the same FILE: path format.
+Apply the request to the supplied project. Preserve existing behavior and dependencies unless the request requires a change. Return every project file, including unchanged files, using the same FILE: path format. Do not invent files unrelated to the project."""
 
-Return ALL files that need changes."""
-
-    user_prompt = f"Optimize the following code for '{improvement_type}':\n\n{current_content[:30000]}"
+    user_prompt = f"Apply this change: {instruction}\n\nCurrent project files:\n\n{current_content[:30000]}"
 
     llm_result = await call_llm_with_retry(
         system_prompt=system_prompt,
@@ -488,17 +488,23 @@ Return ALL files that need changes."""
     )
 
     if llm_result.success and llm_result.files:
-        optimized = llm_result.files
+        returned = {f.get('path'): f for f in llm_result.files if f.get('path')}
+        optimized = [returned.pop(f['path'], f) for f in files]
+        optimized.extend(returned.values())
     else:
+        if custom_prompt:
+            raise RuntimeError('AI refinement is unavailable. Configure an AI provider and try again.')
         optimized = _apply_rule_optimizations(files, improvement_type)
+        if optimized == files:
+            raise RuntimeError(f'AI optimization for "{improvement_type}" is unavailable right now.')
 
     return {
         "files": optimized,
-        "folder_structure": previous_generation.get("folder_structure", []),
+        "folder_structure": _build_folder_structure(optimized),
         "stats": {
             **previous_generation.get("stats", {}),
             "optimized": True,
-            "improvement_type": improvement_type,
+            "improvement_type": "custom" if custom_prompt else improvement_type,
             "optimization_method": "ai" if llm_result.success else "rule",
         },
     }

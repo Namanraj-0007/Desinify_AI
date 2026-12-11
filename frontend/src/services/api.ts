@@ -18,7 +18,8 @@ type ApiErrorShape = {
 /* ─── Helper: read JWT from localStorage ─────────────────────────────── */
 function getAccessToken(): string | null {
   // Support both key names for backward compatibility
-  const token = localStorage.getItem('access_token') ?? localStorage.getItem('token')
+  const token = sessionStorage.getItem('access_token') ?? sessionStorage.getItem('token') ??
+    localStorage.getItem('access_token') ?? localStorage.getItem('token')
   if (!token || token === 'undefined' || token === 'null') return null
   return token
 }
@@ -79,6 +80,8 @@ API.interceptors.response.use(
       if (!isAuthAttempt) {
         localStorage.removeItem('access_token')
         localStorage.removeItem('token')
+        sessionStorage.removeItem('access_token')
+        sessionStorage.removeItem('token')
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new Event('auth:logout'))
         }

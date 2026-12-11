@@ -4,10 +4,9 @@ import { API } from '../services/api'
 type AuthContextValue = {
   token: string | null
   loading: boolean
-  login: (email: string, password: string) => Promise<void>
-  signup: (name: string, email: string, password: string) => Promise<void>
-  socialLogin: (provider: 'google' | 'discord', email?: string, name?: string) => Promise<void>
-  setSessionToken: (token: string) => void
+  login: (email: string, password: string, rememberMe?: boolean) => Promise<void>
+  signup: (name: string, email: string, password: string, rememberMe?: boolean) => Promise<void>
+  setSessionToken: (token: string, rememberMe?: boolean) => void
   logout: () => void
 }
 
@@ -37,15 +36,25 @@ function isTokenValid(token: string | null): boolean {
 }
 
 function getStoredToken(): string | null {
-  const token = localStorage.getItem('access_token') ?? localStorage.getItem('token')
+  const token = sessionStorage.getItem('access_token') ?? sessionStorage.getItem('token') ??
+    localStorage.getItem('access_token') ?? localStorage.getItem('token')
   if (!isTokenValid(token)) {
-    if (token) {
-      localStorage.removeItem('access_token')
-      localStorage.removeItem('token')
-    }
+    sessionStorage.removeItem('access_token')
+    sessionStorage.removeItem('token')
+    localStorage.removeItem('access_token')
+    localStorage.removeItem('token')
     return null
   }
   return token
+}
+
+function persistSessionToken(token: string, rememberMe = true) {
+  const storage = rememberMe ? localStorage : sessionStorage
+  const otherStorage = rememberMe ? sessionStorage : localStorage
+  otherStorage.removeItem('access_token')
+  otherStorage.removeItem('token')
+  storage.setItem('access_token', token)
+  storage.setItem('token', token)
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -57,6 +66,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLoading(false)
 
     const handleAuthLogout = () => {
+      sessionStorage.removeItem('access_token')
+      sessionStorage.removeItem('token')
       localStorage.removeItem('access_token')
       localStorage.removeItem('token')
       setToken(null)
@@ -70,54 +81,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () => ({
       token,
       loading,
-      setSessionToken(newToken: string) {
-        localStorage.setItem('access_token', newToken)
-        localStorage.setItem('token', newToken)
+      setSessionToken(newToken: string, rememberMe = true) {
+        persistSessionToken(newToken, rememberMe)
         setToken(newToken)
       },
-      async signup(name, email, password) {
+      async signup(name, email, password, rememberMe = true) {
         const res = await API.post('/auth/signup', { name, email, password })
 
         if (res.data?.access_token) {
-          const newToken = res.data.access_token
-          localStorage.setItem('access_token', newToken)
-          localStorage.setItem('token', newToken)
-          setToken(newToken)
+          persistSessionToken(res.data.access_token, rememberMe)
+          setToken(res.data.access_token)
+        } else {
+          throw new Error('The server did not return a session token.')
         }
       },
-      async login(email, password) {
+      async login(email, password, rememberMe = true) {
         const res = await API.post('/auth/login', { email, password })
 
         if (res.data?.access_token) {
-          const newToken = res.data.access_token
-          localStorage.setItem('access_token', newToken)
-          localStorage.setItem('token', newToken)
-          setToken(newToken)
-        }
-      },
-      async socialLogin(provider, email, name) {
-        const fallbackEmail =
-          email ||
-          (provider === 'google'
-            ? 'creator.google@desinify.ai'
-            : 'creator.discord@desinify.ai')
-        const fallbackName =
-          name || (provider === 'google' ? 'Google Creator' : 'Discord Member')
-
-        const res = await API.post('/auth/social-login', {
-          provider,
-          email: fallbackEmail,
-          name: fallbackName,
-        })
-
-        if (res.data?.access_token) {
-          const newToken = res.data.access_token
-          localStorage.setItem('access_token', newToken)
-          localStorage.setItem('token', newToken)
-          setToken(newToken)
+          persistSessionToken(res.data.access_token, rememberMe)
+          setToken(res.data.access_token)
+        } else {
+          throw new Error('The server did not return a session token.')
         }
       },
       logout() {
+        sessionStorage.removeItem('access_token')
+        sessionStorage.removeItem('token')
         localStorage.removeItem('access_token')
         localStorage.removeItem('token')
         setToken(null)

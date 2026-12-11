@@ -4,7 +4,7 @@ Phase 3: AI Code Generation Engine - Pydantic Schemas
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -36,11 +36,11 @@ class VersionStats(BaseModel):
 
 class GenerateCodeRequest(BaseModel):
     project_id: str
-    frame_ids: List[str] = Field(default_factory=list)
-    framework: str = "react"
+    frame_ids: List[str] = Field(default_factory=list, max_length=500)
+    framework: Literal["react", "nextjs", "html"] = "react"
     typescript: bool = True
     tailwind: bool = True
-    optimization_level: str = "standard"
+    optimization_level: Literal["standard", "aggressive"] = "standard"
 
     class Config:
         from_attributes = True
@@ -64,8 +64,9 @@ class GeneratedCodeResponse(BaseModel):
 
 class OptimizeCodeRequest(BaseModel):
     generation_id: str
-    improvement_type: str = "structure"
-    framework: str = "react"
+    improvement_type: Literal["structure", "accessibility", "responsiveness", "tailwind", "naming", "custom"] = "structure"
+    framework: Literal["react", "nextjs", "html"] = "react"
+    prompt: Optional[str] = Field(default=None, max_length=4000)
 
     class Config:
         from_attributes = True
@@ -73,7 +74,7 @@ class OptimizeCodeRequest(BaseModel):
 
 class ExportRequest(BaseModel):
     generation_id: str
-    format: str = "zip"
+    format: Literal["zip", "tar", "html"] = "zip"
 
     class Config:
         from_attributes = True

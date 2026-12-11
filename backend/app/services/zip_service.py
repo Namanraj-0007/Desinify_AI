@@ -9,7 +9,7 @@ from __future__ import annotations
 import io
 import json
 import zipfile
-import os
+import posixpath
 from typing import Dict, List, Optional
 
 
@@ -314,23 +314,19 @@ def create_project_zip(files: List[Dict[str, str]]) -> bytes:
     plus any missing essential configuration files.
     """
     essential_files = _get_essential_files()
-    existing_paths = {f.get("path", "") for f in files}
+    normalized_files = []
+    existing_paths = set()
+    for file_entry in files:
+        safe_path = _safe_archive_path(file_entry.get('path', ''))
+        if safe_path:
+            normalized_files.append((safe_path, file_entry.get('content', '')))
+            existing_paths.add(safe_path)
     
     buffer = io.BytesIO()
     
     with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
         # Add generated files
-        for file_entry in files:
-            path = file_entry.get("path", "")
-            content = file_entry.get("content", "")
-            
-            if not path:
-                continue
-            
-            # Normalize path separators
-            path = path.replace("\\", "/").lstrip("/")
-            
-            # Write file
+        for path, content in normalized_files:
             zf.writestr(path, content)
         
         # Add any missing essential config files
@@ -351,18 +347,17 @@ def create_tar_archive(files: List[Dict[str, str]]) -> bytes:
         import tarfile
         
         essential_files = _get_essential_files()
-        existing_paths = {f.get("path", "") for f in files}
+        normalized_files = []
+        existing_paths = set()
+        for file_entry in files:
+            safe_path = _safe_archive_path(file_entry.get('path', ''))
+            if safe_path:
+                normalized_files.append((safe_path, file_entry.get('content', '')))
+                existing_paths.add(safe_path)
         
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode='w:gz') as tf:
-            for file_entry in files:
-                path = file_entry.get("path", "")
-                content = file_entry.get("content", "")
-                
-                path = path.replace("\\", "/").lstrip("/")
-                if not path:
-                    continue
-                
+            for path, content in normalized_files:
                 info = tarfile.TarInfo(name=path)
                 content_bytes = content.encode('utf-8')
                 info.size = len(content_bytes)
@@ -391,4 +386,26 @@ def get_zip_filename(project_name: str = "designify-project", version: int = 1) 
     """Generate a clean filename for the ZIP download."""
     safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in project_name)
     return f"{safe_name}-v{version}.zip"
+
+
+def get_tar_filename(project_name: str = "designify-project", version: int = 1) -> str:
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in project_name)
+    return f"{safe_name}-v{version}.tar.gz"
+
+
+def _safe_archive_path(raw_path: str) -> str | None:
+    """Return a normalized relative path, rejecting archive traversal paths."""
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        return None
+    path = raw_path.replace('\\', '/')
+    normalized = posixpath.normpath(path)
+    parts = normalized.split('/')
+    if (
+        normalized in {'', '.', '..'}
+        or normalized.startswith('/')
+        or any(part == '..' for part in parts)
+        or ':' in parts[0]
+    ):
+        return None
+    return normalized
 

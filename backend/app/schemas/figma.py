@@ -1,16 +1,16 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class FigmaTokenPayload(BaseModel):
-    access_token: str
+    access_token: str = Field(min_length=8, max_length=512)
 
 
 class FigmaImportPayload(BaseModel):
-    figma_url: str
-    project_name: Optional[str] = None
-    access_token: Optional[str] = None
+    figma_url: str = Field(min_length=10, max_length=2048)
+    project_name: Optional[str] = Field(default=None, max_length=120)
+    access_token: Optional[str] = Field(default=None, min_length=8, max_length=512)
 
 
 class NodeRef(BaseModel):
@@ -133,10 +133,10 @@ class FrameSelectPayload(BaseModel):
 
 
 class ImageRenderPayload(BaseModel):
-    file_key: str
-    node_ids: List[str]
-    scale: float = 1.0
-    format: str = 'png'
+    file_key: str = Field(min_length=10, max_length=45)
+    node_ids: List[str] = Field(min_length=1, max_length=100)
+    scale: float = Field(default=1.0, ge=0.1, le=4.0)
+    format: Literal['jpg', 'png', 'svg', 'pdf'] = 'png'
 
 
 class ImageRenderResponse(BaseModel):

@@ -56,7 +56,7 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices('google_oauth_client_secret', 'google_client_secret')
     )
     google_oauth_redirect_uri: str = Field(
-        default='http://localhost:5173/auth/google/callback',
+        default='http://localhost:5073/auth/google/callback',
         validation_alias=AliasChoices('google_oauth_redirect_uri', 'google_redirect_uri')
     )
 
@@ -76,7 +76,7 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices('discord_client_secret', 'discord_oauth_client_secret')
     )
     discord_redirect_uri: str = Field(
-        default='http://localhost:5173/auth/discord/callback',
+        default='http://localhost:5073/auth/discord/callback',
         validation_alias=AliasChoices('discord_redirect_uri', 'discord_oauth_redirect_uri')
     )
     discord_scope: str = 'identify email'

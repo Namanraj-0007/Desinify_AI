@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import Request
 
 from app.config.settings import settings
+from app.utils.oauth_state import create_oauth_state
 
 
 def build_google_oauth_flow(request: Request):
@@ -30,10 +31,15 @@ class _GoogleOAuthFlow:
         include_granted_scopes: str = 'true',
         prompt: str = 'consent',
     ):
-        import secrets
         import urllib.parse
 
-        state = secrets.token_urlsafe(24)
+        from urllib.parse import urlsplit
+
+        callback_path = urlsplit(settings.google_oauth_redirect_uri).path.rstrip('/')
+        api_callback_path = f"{settings.api_prefix.rstrip('/')}/auth/google/callback"
+        callback_mode = 'server' if callback_path == api_callback_path else 'client'
+
+        state = create_oauth_state('google', callback_mode)
         params = {
             'client_id': settings.google_oauth_client_id,
             'redirect_uri': settings.google_oauth_redirect_uri,

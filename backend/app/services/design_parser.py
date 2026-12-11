@@ -469,6 +469,9 @@ def _extract_all_styles(n: Dict[str, Any]) -> Dict[str, Any]:
         "stroke_join": n.get('strokeJoin'),
         "effects": _extract_effects(n),
         "auto_layout": _extract_auto_layout(n),
+        # Preserve these source fields for downstream consumers that need the
+        # original Figma names as well as the normalized properties above.
+        "layoutMode": n.get('layoutMode'),
         "layout_grids": _extract_layout_grids(n),
         "export_settings": _extract_export_settings(n),
         "is_mask": n.get('isMask', False),
@@ -476,6 +479,7 @@ def _extract_all_styles(n: Dict[str, Any]) -> Dict[str, Any]:
 
         # Type-specific
         "characters": n.get('characters'),
+        "fontSize": (n.get('style') or {}).get('fontSize') or n.get('fontSize'),
         "style": _extract_type_style(n),
         "component_properties": _extract_component_properties(n),
         "variant_properties": _extract_variant_properties(n),
@@ -1016,6 +1020,10 @@ def parse_design(figma_json: Dict[str, Any]) -> Dict[str, Any]:
 
     # Extract pages
     pages = _collect_pages(component_tree)
+    component_tree['pages'] = [
+        child for child in component_tree.get('children', [])
+        if child.get('type') in ('PAGE', 'CANVAS')
+    ]
 
     # Use the raw Figma JSON for color/typography/effects extraction
     # (since the processed tree has rich parsed fills)
@@ -1092,6 +1100,7 @@ def parse_design(figma_json: Dict[str, Any]) -> Dict[str, Any]:
         "inputs": [],
         "layout": {
             "mode": "auto" if auto_layout["enabled"] else "manual",
+            "responsive": constraints["responsive"] or auto_layout["enabled"],
             "nodes": node_count,
             "auto_layout_count": auto_layout["auto_layout_count"],
             "manual_count": auto_layout["manual_count"],

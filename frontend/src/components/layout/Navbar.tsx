@@ -35,7 +35,7 @@ export default function Navbar() {
       className={cn(
         'fixed top-0 left-0 right-0 z-50 transition-all duration-500',
         scrolled
-          ? 'bg-background/80 backdrop-blur-xl border-b border-border/50 shadow-[0_10px_30px_rgba(0,0,0,0.5)]'
+          ? 'bg-background/95 border-b border-border'
           : 'bg-transparent'
       )}
     >
@@ -58,7 +58,7 @@ export default function Navbar() {
                       navigate('/' + item.href)
                     }
                   }}
-                  className="px-4 py-2 text-sm text-slate-300 hover:text-foreground hover:bg-white/[0.08] transition-colors rounded-lg cursor-pointer"
+                  className="px-3 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors rounded-md cursor-pointer"
                 >
                   {item.label}
                 </button>
@@ -67,10 +67,10 @@ export default function Navbar() {
                   key={item.href}
                   to={item.href}
                   className={cn(
-                    'px-4 py-2 text-sm transition-colors rounded-lg',
+                    'px-3 py-2 text-sm transition-colors rounded-md',
                     location.pathname === item.href
-                      ? 'text-foreground bg-white/[0.08]'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-white/[0.05]'
+                      ? 'text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
                   )}
                 >
                   {item.label}
@@ -107,7 +107,7 @@ export default function Navbar() {
                 >
                   Sign in
                 </Button>
-                <Button variant="gradient" size="sm" onClick={() => navigate('/auth')} className="shadow-[0_0_20px_rgba(99,102,241,0.3)]">
+                <Button variant="gradient" size="sm" onClick={() => navigate('/auth')}>
                   Launch Studio
                 </Button>
               </>
@@ -136,7 +136,7 @@ export default function Navbar() {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="md:hidden border-t border-border/50 bg-background/95 backdrop-blur-xl"
+            className="md:hidden border-t border-border bg-background"
           >
             <div className="px-4 py-4 space-y-2">
               {navItems.map((item) =>

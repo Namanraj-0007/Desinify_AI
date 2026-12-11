@@ -1,18 +1,18 @@
-import secrets
 import urllib.parse
-from fastapi import APIRouter, Request, HTTPException
+from fastapi import APIRouter, HTTPException
 import httpx
 
 from app.schemas.user import UserPublic
 from app.services.auth_service import get_or_create_social_user, issue_token_for_user
 from app.config.settings import settings
+from app.utils.oauth_state import consume_oauth_state, create_oauth_state, store_oauth_state
 
 
 router = APIRouter(prefix='/auth/discord', tags=['auth-discord'])
 
 
 @router.get('/start')
-async def discord_start(request: Request) -> dict:
+async def discord_start() -> dict:
     if not settings.discord_client_id:
         return {
             'configured': False,
@@ -20,7 +20,8 @@ async def discord_start(request: Request) -> dict:
             'message': 'Discord OAuth is not configured in .env'
         }
 
-    state = secrets.token_urlsafe(24)
+    state = create_oauth_state('discord')
+    await store_oauth_state(state, 'discord')
     params = {
         'client_id': settings.discord_client_id,
         'redirect_uri': settings.discord_redirect_uri,
@@ -37,9 +38,14 @@ async def discord_start(request: Request) -> dict:
 
 
 @router.get('/callback')
-async def discord_callback(code: str, state: str, request: Request) -> dict:
+async def discord_callback(code: str, state: str) -> dict:
     if not settings.discord_client_id or not settings.discord_client_secret:
         raise HTTPException(status_code=400, detail="Discord OAuth is not configured")
+
+    try:
+        await consume_oauth_state(state, 'discord')
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     data = {
         'client_id': settings.discord_client_id,
@@ -49,15 +55,17 @@ async def discord_callback(code: str, state: str, request: Request) -> dict:
         'redirect_uri': settings.discord_redirect_uri,
     }
     headers = {'Content-Type': 'application/x-www-form-urlencoded'}
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=10) as client:
         token_resp = await client.post(settings.discord_token_url, data=data, headers=headers)
         if token_resp.status_code != 200:
             raise HTTPException(
                 status_code=400,
-                detail=f"Failed to exchange Discord authorization code: {token_resp.text}"
+                detail="Discord could not verify the authorization code. Please start again."
             )
         tokens = token_resp.json()
         access_token = tokens.get('access_token')
+        if not isinstance(access_token, str) or not access_token:
+            raise HTTPException(status_code=400, detail="Discord did not return an access token")
 
         user_resp = await client.get(
             settings.discord_userinfo_url,
@@ -69,7 +77,8 @@ async def discord_callback(code: str, state: str, request: Request) -> dict:
 
     user_id = str(userinfo.get('id', 'discord_user'))
     username = userinfo.get('global_name') or userinfo.get('username') or 'Discord User'
-    email = userinfo.get('email') or f"{user_id}@discord.user"
+    email = userinfo.get('email') if userinfo.get('verified') is True else None
+    email = email or f"{user_id}@discord.user"
     avatar = userinfo.get('avatar')
     avatar_url = f"https://cdn.discordapp.com/avatars/{user_id}/{avatar}.png" if avatar else None
 

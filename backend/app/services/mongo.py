@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
+from pymongo.errors import DuplicateKeyError
 
 from app.config.settings import settings
 
@@ -61,6 +62,18 @@ class InMemoryCollection:
     def __init__(self, name: str):
         self.name = name
         self._docs: list[Dict[str, Any]] = []
+        self._unique_indexes: list[tuple[str, ...]] = []
+
+    def _check_unique(self, document: Dict[str, Any], exclude_id: Any = None) -> None:
+        for fields in self._unique_indexes:
+            values = tuple(document.get(field) for field in fields)
+            if any(value is None for value in values):
+                continue
+            for existing in self._docs:
+                if existing.get('_id') == exclude_id:
+                    continue
+                if tuple(existing.get(field) for field in fields) == values:
+                    raise DuplicateKeyError(f'Duplicate value for unique index {fields}')
 
     def _matches(self, doc: Dict[str, Any], filter_spec: Optional[Dict[str, Any]]) -> bool:
         if not filter_spec:
@@ -87,6 +100,7 @@ class InMemoryCollection:
     async def insert_one(self, document: Dict[str, Any]):
         doc = dict(document)
         doc.setdefault('_id', ObjectId())
+        self._check_unique(doc)
         self._docs.append(doc)
         return SimpleNamespace(inserted_id=doc['_id'])
 
@@ -112,6 +126,7 @@ class InMemoryCollection:
 
         for key, value in update.get('$set', {}).items():
             match[key] = value
+        self._check_unique(match, exclude_id=match.get('_id'))
         return SimpleNamespace(matched_count=1, modified_count=1)
 
     async def delete_one(self, filter_spec: Optional[Dict[str, Any]]):
@@ -123,6 +138,22 @@ class InMemoryCollection:
 
     async def count_documents(self, filter_spec: Optional[Dict[str, Any]] = None):
         return sum(1 for doc in self._docs if self._matches(doc, filter_spec))
+
+    async def create_index(self, *args, **kwargs):
+        if kwargs.get('unique'):
+            keys = args[0] if args else None
+            if isinstance(keys, str):
+                fields = (keys,)
+            elif isinstance(keys, list):
+                fields = tuple(key for key, _direction in keys)
+            else:
+                fields = ()
+            if fields:
+                for index, existing in enumerate(self._docs):
+                    self._check_unique(existing, exclude_id=existing.get('_id'))
+                if fields not in self._unique_indexes:
+                    self._unique_indexes.append(fields)
+        return 'in_memory_index'
 
     def find(self, filter_spec: Optional[Dict[str, Any]] = None, projection: Optional[Dict[str, Any]] = None):
         docs = [self._project(doc, projection) for doc in self._docs if self._matches(doc, filter_spec)]

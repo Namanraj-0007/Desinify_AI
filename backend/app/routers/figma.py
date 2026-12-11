@@ -46,19 +46,12 @@ async def _get_user_token(user_id: str, explicit_token: Optional[str] = None) ->
     # 1. Direct explicit token provided in request payload
     if explicit_token and explicit_token.strip():
         token = explicit_token.strip()
-        try:
-            me = await fetch_figma_me(token)
-            await figma_tokens.update_one(
-                {'user_id': user_id},
-                {'$set': {'user_id': user_id, 'access_token': token, 'figma_me': me}},
-                upsert=True,
-            )
-        except Exception:
-            await figma_tokens.update_one(
-                {'user_id': user_id},
-                {'$set': {'user_id': user_id, 'access_token': token}},
-                upsert=True,
-            )
+        me = await fetch_figma_me(token)
+        await figma_tokens.update_one(
+            {'user_id': user_id},
+            {'$set': {'user_id': user_id, 'access_token': token, 'figma_me': me}},
+            upsert=True,
+        )
         return token
 
     # 2. Stored token in MongoDB

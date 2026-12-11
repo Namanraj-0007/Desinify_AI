@@ -82,11 +82,16 @@ export const CodePreview: React.FC<Props> = ({ files, onRefresh, refreshing }) =
     return { components, config, styles, other }
   }, [filteredFiles])
 
-  const handleCopyCode = () => {
+  const handleCopyCode = async () => {
     if (!selectedFile) return
-    navigator.clipboard.writeText(selectedFile.content)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable in this browser.')
+      await navigator.clipboard.writeText(selectedFile.content)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
+    } catch {
+      window.prompt('Copy this file:', selectedFile.content)
+    }
   }
 
   // Syntax highlighter with line numbers
@@ -661,7 +666,7 @@ export const CodePreview: React.FC<Props> = ({ files, onRefresh, refreshing }) =
                       <iframe
                         title="Component Preview"
                         srcDoc={sandboxedHtml}
-                        sandbox="allow-scripts allow-same-origin"
+                        sandbox="allow-scripts"
                         className="w-full h-full border-none absolute inset-0"
                       />
                     )}

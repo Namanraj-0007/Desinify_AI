@@ -33,9 +33,7 @@ export default function Footer() {
   }
 
   return (
-    <footer className="relative border-t border-border/50 bg-gradient-to-b from-background/50 to-background/80">
-      {/* Top decorative gradient line */}
-      <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-indigo-500/30 to-transparent" />
+    <footer className="relative border-t border-border bg-background">
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 lg:pt-20 pb-12">
         {/* Main grid */}
@@ -102,7 +100,7 @@ export default function Footer() {
         </div>
 
         {/* Newsletter signup */}
-        <div className="mt-12 p-6 rounded-2xl bg-gradient-to-r from-indigo-500/5 via-fuchsia-500/5 to-transparent border border-white/5">
+        <div className="mt-12 p-6 rounded-md bg-white/[0.02] border border-border">
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-6">
             <div className="flex-1">
               <h4 className="font-display font-semibold text-sm text-foreground mb-1">
@@ -118,9 +116,9 @@ export default function Footer() {
                 name="email"
                 placeholder="Enter your email"
                 required
-                className="flex-1 sm:w-56 px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/20"
+                className="flex-1 sm:w-56 px-4 py-2 rounded-md bg-white/5 border border-border text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
               />
-              <button type="submit" className="inline-flex items-center justify-center whitespace-nowrap rounded-xl text-sm font-medium transition-all duration-300 bg-gradient-to-r from-indigo-500 via-purple-500 to-fuchsia-500 text-white hover:shadow-[0_0_30px_hsl(252_87%_65%/0.3)] h-10 px-5 py-2 shrink-0">
+              <button type="submit" className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors duration-150 bg-primary text-primary-foreground hover:brightness-110 h-10 px-5 py-2 shrink-0">
                 Subscribe
               </button>
             </form>

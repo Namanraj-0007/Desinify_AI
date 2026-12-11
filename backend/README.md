@@ -19,7 +19,7 @@ Key architectural features:
 - **Multimodal Vision Geometric AST**: Orchestrates calls to **Google Gemini 2.5 Flash** with high-resolution visual crops and Figma autolayout bounding boxes, resolving complex layouts into Flexbox, CSS Grid, and responsive Tailwind utility classes.
 - **Real-Time Code Streaming (SSE)**: Uses Server-Sent Events (`/api/codegen/stream`) to stream chunked TypeScript JSX directly to the frontend with sub-350ms time-to-first-token.
 - **Dynamic Collection Proxies & Fallback**: MongoDB operations use `DynamicCollectionProxy` via Motor. If MongoDB Atlas is unavailable or offline during local development, the service automatically switches to an in-memory cursor fallback mode without crashing.
-- **Google OAuth 2.0 Browser Redirection**: Handles Google OAuth 2.0 authorization code exchange and returns an HTTP 302 redirect sending the user's browser back to `${FRONTEND_URL}/auth/callback?token=<jwt>`.
+- **Google OAuth 2.0**: Validates a short lived, single use state value, exchanges authorization codes, and issues sessions only for verified Google email addresses.
 - **In-Memory ZIP Package Generator**: Generates full, self-contained Vite + React 19 project archives in memory with custom `package.json`, `tsconfig.json`, and Tailwind configurations for instant download.
 
 ---
@@ -111,7 +111,7 @@ Configure these variables inside `backend/.env`:
 | `FRONTEND_URL` | `http://localhost:5073` | Yes | Client URL target for Google OAuth browser redirects |
 | `GOOGLE_CLIENT_ID` | `""` | Optional | Google OAuth 2.0 Web Client ID |
 | `GOOGLE_CLIENT_SECRET` | `""` | Optional | Google OAuth 2.0 Web Client Secret |
-| `GOOGLE_REDIRECT_URI` | `http://localhost:8000/api/auth/google/callback` | Optional | Authorized redirect URI registered in Google Console |
+| `GOOGLE_REDIRECT_URI` | `http://localhost:5073/auth/google/callback` | Optional | Authorized redirect URI registered in Google Console; frontend callback exchanges the code through the API |
 | `GEMINI_API_KEY` | `""` | Yes | Google AI Studio API key for Gemini 2.5 Flash |
 | `GEMINI_MODEL` | `gemini-2.0-flash-exp` | No | Gemini model identifier used for vision & AST parsing |
 | `FIGMA_ACCESS_TOKEN` | `""` | Optional | Server-level Figma Personal Access Token fallback |
@@ -179,9 +179,8 @@ All endpoints are prefixed with `/api`.
 | :--- | :--- | :--- | :---: |
 | `POST` | `/api/auth/signup` | Register a new user account with email & password | No |
 | `POST` | `/api/auth/login` | Authenticate with credentials and receive a signed JWT | No |
-| `POST` | `/api/auth/social-login` | Direct social sign-in payload processor | No |
 | `GET` | `/api/auth/google/start` | Retrieve Google OAuth authorization URL & state | No |
-| `GET` | `/api/auth/google/callback` | Exchange OAuth code and 302 redirect browser to frontend | No |
+| `GET` | `/api/auth/google/callback` | Validate OAuth state, exchange the code, and issue a verified Google session | No |
 | `GET` | `/api/auth/discord/start` | Retrieve Discord OAuth authorization URL & state | No |
 | `GET` | `/api/auth/discord/callback` | Exchange Discord OAuth code and return access token | No |
 

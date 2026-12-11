@@ -1,7 +1,9 @@
+import asyncio
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from bson import ObjectId
+from pymongo.errors import DuplicateKeyError
 
 from app.services.mongo import users_collection
 from app.utils.jwt import create_access_token
@@ -25,12 +27,15 @@ async def signup_user(name: str, email: str, password: str) -> str:
     doc = {
         'name': clean_name,
         'email': clean_email,
-        'hashed_password': hash_password(password),
+        'hashed_password': await asyncio.to_thread(hash_password, password),
         'provider': 'credentials',
         'created_at': now,
     }
 
-    res = await users_collection().insert_one(doc)
+    try:
+        res = await users_collection().insert_one(doc)
+    except DuplicateKeyError as exc:
+        raise ValueError('An account with this email already exists. Please sign in instead.') from exc
     user_id = str(res.inserted_id)
     return create_access_token({'sub': user_id})
 
@@ -39,9 +44,7 @@ async def login_user(email: str, password: str) -> str:
     clean_email = email.strip().lower()
     user = await get_user_by_email(clean_email)
     if not user:
-        raise ValueError(
-            'No account registered with this email. Please check your email or switch to "Create Account".'
-        )
+        raise ValueError('Email or password is incorrect.')
 
     if not user.get('hashed_password'):
         provider_name = user.get('provider', 'social login').title()
@@ -49,8 +52,8 @@ async def login_user(email: str, password: str) -> str:
             f'This account was created via {provider_name}. Please sign in with {provider_name}.'
         )
 
-    if not verify_password(password, user['hashed_password']):
-        raise ValueError('Incorrect password. Please verify your credentials and try again.')
+    if not await asyncio.to_thread(verify_password, password, user['hashed_password']):
+        raise ValueError('Email or password is incorrect.')
 
     return create_access_token({'sub': str(user['_id'])})
 
@@ -80,7 +83,13 @@ async def get_or_create_social_user(
         'avatar_url': avatar_url or '',
         'created_at': now,
     }
-    res = await users_collection().insert_one(doc)
+    try:
+        res = await users_collection().insert_one(doc)
+    except DuplicateKeyError:
+        existing = await get_user_by_email(clean_email)
+        if existing:
+            return existing
+        raise
     user_id = str(res.inserted_id)
     created = await users_collection().find_one({'_id': ObjectId(user_id)})
     return created or doc

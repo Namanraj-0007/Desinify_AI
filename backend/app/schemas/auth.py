@@ -1,6 +1,5 @@
-from typing import Optional
 import re
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 EMAIL_REGEX = re.compile(
@@ -30,9 +29,9 @@ def validate_and_normalize_email(v: str) -> str:
 
 
 class SignupRequest(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=120)
     email: EmailStr
-    password: str
+    password: str = Field(min_length=8, max_length=1024)
 
     @field_validator('name')
     @classmethod
@@ -50,14 +49,14 @@ class SignupRequest(BaseModel):
     @field_validator('password')
     @classmethod
     def check_password(cls, v: str) -> str:
-        if len(v) < 6:
-            raise ValueError("Password must be at least 6 characters long")
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters long")
         return v
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(min_length=1, max_length=1024)
 
     @field_validator('email', mode='before')
     @classmethod
@@ -70,18 +69,6 @@ class LoginRequest(BaseModel):
         if not v or not v.strip():
             raise ValueError("Password cannot be empty")
         return v
-
-
-class SocialLoginRequest(BaseModel):
-    provider: str  # 'google' | 'discord'
-    email: EmailStr
-    name: Optional[str] = None
-    avatar_url: Optional[str] = None
-
-    @field_validator('email', mode='before')
-    @classmethod
-    def check_email(cls, v: str) -> str:
-        return validate_and_normalize_email(v)
 
 
 class TokenResponse(BaseModel):

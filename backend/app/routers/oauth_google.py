@@ -1,22 +1,25 @@
+import logging
 import urllib.parse
-from fastapi import APIRouter, Request, HTTPException
+
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
+from app.config.settings import settings
 from app.services.auth_service import get_or_create_user_by_google, issue_token_for_user
 from app.services.oauth_google_service import build_google_oauth_flow
-from app.config.settings import settings
+from app.utils.oauth_state import consume_oauth_state, store_oauth_state
 
-
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix='/auth/google', tags=['auth-google'])
 
 
 @router.get('/start')
 async def google_start(request: Request) -> dict:
-    if not settings.google_oauth_client_id:
+    if not settings.google_oauth_client_id or not settings.google_oauth_client_secret:
         return {
             'configured': False,
             'authorization_url': None,
-            'message': 'Google OAuth client ID is not configured in .env'
+            'message': 'Google sign in is not configured on this server.',
         }
 
     flow = build_google_oauth_flow(request)
@@ -26,12 +29,8 @@ async def google_start(request: Request) -> dict:
         include_granted_scopes='true',
         prompt='consent',
     )
-
-    return {
-        'configured': True,
-        'authorization_url': authorization_url,
-        'state': state
-    }
+    await store_oauth_state(state, 'google')
+    return {'configured': True, 'authorization_url': authorization_url, 'state': state}
 
 
 @router.get('/callback')
@@ -40,41 +39,48 @@ async def google_callback(
     code: str = '',
     state: str = '',
     error: str = '',
-) -> RedirectResponse:
-    frontend_url = settings.frontend_url.rstrip('/')
+):
+    try:
+        callback_mode = await consume_oauth_state(state, 'google')
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def fail(message: str):
+        if callback_mode == 'server':
+            return RedirectResponse(
+                url=f"{settings.frontend_url.rstrip('/')}/auth/callback?error={urllib.parse.quote(message)}",
+                status_code=302,
+            )
+        raise HTTPException(status_code=400, detail=message)
 
     if error:
-        err_msg = urllib.parse.quote(f"Google login failed: {error}")
-        return RedirectResponse(url=f"{frontend_url}/auth/callback?error={err_msg}", status_code=302)
-
-    if not settings.google_oauth_client_id:
-        err_msg = urllib.parse.quote("Google OAuth is not configured on this server")
-        return RedirectResponse(url=f"{frontend_url}/auth/callback?error={err_msg}", status_code=302)
-
+        return fail(f'Google sign in was cancelled or denied: {error}')
+    if not settings.google_oauth_client_id or not settings.google_oauth_client_secret:
+        return fail('Google sign in is not configured on this server.')
     if not code:
-        err_msg = urllib.parse.quote("Missing Google authorization code")
-        return RedirectResponse(url=f"{frontend_url}/auth/callback?error={err_msg}", status_code=302)
+        return fail('Google authorization code is missing.')
 
     try:
         flow = build_google_oauth_flow(request)
-        # Exchange code for tokens
         await flow.fetch_token(code=code)
-        credentials = flow.credentials
-
-        # Get user info
-        userinfo = await flow.get_userinfo(credentials)
-
+        userinfo = await flow.get_userinfo(flow.credentials)
         email = userinfo.get('email')
-        name = userinfo.get('name') or (userinfo.get('given_name') or 'Google User')
+        if not email or userinfo.get('email_verified') is not True:
+            return fail('Google did not provide a verified email address.')
 
-        if not email:
-            err_msg = urllib.parse.quote("Google did not return an email address")
-            return RedirectResponse(url=f"{frontend_url}/auth/callback?error={err_msg}", status_code=302)
-
-        user = await get_or_create_user_by_google(name=name, email=email)
+        user = await get_or_create_user_by_google(
+            name=userinfo.get('name') or userinfo.get('given_name') or 'Google User',
+            email=email,
+        )
         token = issue_token_for_user(user)
-
-        return RedirectResponse(url=f"{frontend_url}/auth/callback?token={token}", status_code=302)
+        if callback_mode == 'server':
+            return RedirectResponse(
+                url=f"{settings.frontend_url.rstrip('/')}/auth/callback#token={urllib.parse.quote(token)}",
+                status_code=302,
+            )
+        return {'access_token': token, 'token_type': 'bearer'}
+    except HTTPException:
+        raise
     except Exception as exc:
-        err_msg = urllib.parse.quote(f"Google sign-in failed: {str(exc)}")
-        return RedirectResponse(url=f"{frontend_url}/auth/callback?error={err_msg}", status_code=302)
+        logger.exception('Google OAuth callback failed')
+        return fail('Google sign in could not be completed. Please try again.')

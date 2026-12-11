@@ -1,8 +1,8 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
+import { ArrowRight, ArrowUpRight, Check, ChevronRight, Circle, Eye, EyeOff, FileCode2, FolderKanban, Layers3, Palette, Plus, Search, Trash2 } from 'lucide-react'
 import { API } from '../services/api'
-import { useAuth } from '../context/AuthContext'
 import {
   connectFigmaToken,
   importFigmaByUrl,
@@ -17,21 +17,15 @@ import {
 import { FigmaParserPanels } from '../components/figma/FigmaParserPanels'
 import { FigmaProjectCard } from '../components/figma/FigmaProjectCard'
 import PageTransition from '../components/ui/PageTransition'
-import SpotlightCard from '../components/ui/SpotlightCard'
 import AILoadingState from '../components/ui/AILoadingState'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
-import { Badge } from '../components/ui/Badge'
+import '../styles/dashboard.css'
 
-type Project = {
-  id: string
-  name: string
-  created_at: string
-}
+type Project = { id: string; name: string; created_at: string }
 
 export default function DashboardPage() {
   const navigate = useNavigate()
-  const { token } = useAuth()
   const [projects, setProjects] = useState<Project[]>([])
   const [figmaProjects, setFigmaProjects] = useState<FigmaProjectSummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -39,492 +33,207 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
-
-  // Figma state
+  const [search, setSearch] = useState('')
   const [figmaToken, setFigmaToken] = useState('')
+  const [showToken, setShowToken] = useState(false)
   const [figmaUrl, setFigmaUrl] = useState('')
   const [figmaBusy, setFigmaBusy] = useState(false)
   const [figmaStep, setFigmaStep] = useState<string | null>(null)
   const [figmaResult, setFigmaResult] = useState<FigmaImportResponse | null>(null)
   const [figmaStatus, setFigmaStatus] = useState<FigmaConnectedStatus>({ connected: false })
   const [showTokenInput, setShowTokenInput] = useState(false)
-
+  const createRef = useRef<HTMLInputElement>(null)
+  const importRef = useRef<HTMLInputElement>(null)
   const detectedFileKey = extractFigmaFileKey(figmaUrl)
+  const totalComponents = figmaProjects.reduce((sum, project) => sum + (project.stats?.total_components ?? 0), 0)
+  const totalColors = figmaProjects.reduce((sum, project) => sum + (project.stats?.total_colors ?? 0), 0)
+  const visibleProjects = useMemo(() => projects.filter((project) => project.name.toLowerCase().includes(search.trim().toLowerCase())), [projects, search])
 
-  const totalFigmaComponents = figmaProjects.reduce(
-    (sum, project) => sum + (project.stats?.total_components ?? 0),
-    0
-  )
-  const totalFigmaColors = figmaProjects.reduce(
-    (sum, project) => sum + (project.stats?.total_colors ?? 0),
-    0
-  )
-
-  const topStats = [
-    { label: 'Total Projects', value: `${projects.length}`, icon: '📁' },
-    { label: 'Imported Figma Files', value: `${figmaProjects.length}`, icon: '🎨' },
-  ]
-
-  const bottomStats = [
-    { label: 'Components Generated', value: `${totalFigmaComponents}`, icon: '🧩' },
-    { label: 'Colors Extracted', value: `${totalFigmaColors}`, icon: '🎨' },
-  ]
-
-  async function refresh() {
+  const refresh = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const res = await API.get('/projects')
-      setProjects(res.data.projects)
+      const response = await API.get('/projects')
+      setProjects(response.data.projects ?? [])
     } catch (e: any) {
       if (e?.message?.includes('login again') || e?.message?.includes('expired') || e?.message?.includes('Invalid JWT')) {
         navigate('/auth')
         return
       }
-      setError(e?.message ?? 'Failed to fetch projects')
-    } finally {
-      setLoading(false)
-    }
-  }
+      setError(e?.message ?? 'Could not fetch projects.')
+    } finally { setLoading(false) }
+  }, [navigate])
 
   const refreshFigmaProjects = useCallback(async () => {
     setFigmaProjectsLoading(true)
     try {
       const result = await listFigmaProjects()
-      setFigmaProjects(result.projects)
-    } catch {
-      // Silently fail - figma may not be connected
-    } finally {
-      setFigmaProjectsLoading(false)
-    }
+      setFigmaProjects(result.projects ?? [])
+    } catch { /* Figma may not be connected yet. */ }
+    finally { setFigmaProjectsLoading(false) }
   }, [])
 
   const checkFigmaConnection = useCallback(async () => {
     try {
-      const res = await getFigmaConnected()
-      setFigmaStatus(res)
-      if (!res.connected) {
-        setShowTokenInput(true)
-      }
+      const status = await getFigmaConnected()
+      setFigmaStatus(status)
+      setShowTokenInput(!status.connected)
     } catch {
-      // If error checking connected status
       setFigmaStatus({ connected: false })
       setShowTokenInput(true)
     }
   }, [])
 
   useEffect(() => {
-    refresh()
-    refreshFigmaProjects()
-    checkFigmaConnection()
-
-    // Restore any Figma URL from session storage (e.g. from Landing Page upload zone)
+    void refresh()
+    void refreshFigmaProjects()
+    void checkFigmaConnection()
     const storedUrl = sessionStorage.getItem('figmaUrl')
     if (storedUrl) {
       setFigmaUrl(storedUrl)
       sessionStorage.removeItem('figmaUrl')
     }
-  }, [refreshFigmaProjects, checkFigmaConnection])
+  }, [refresh, refreshFigmaProjects, checkFigmaConnection])
 
   async function createProject() {
-    if (!newName.trim()) return
+    if (!newName.trim() || creating) return
     setCreating(true)
     setError(null)
     try {
-      await API.post('/projects', { name: newName })
+      await API.post('/projects', { name: newName.trim() })
       setNewName('')
       await refresh()
-    } catch (e: any) {
-      setError(e?.message ?? 'Failed to create project')
-    } finally {
-      setCreating(false)
-    }
+    } catch (e: any) { setError(e?.message ?? 'Could not create project.') }
+    finally { setCreating(false) }
   }
 
   async function deleteProject(id: string) {
     setError(null)
     try {
       await API.delete(`/projects/${id}`)
-      setProjects((prev) => prev.filter((p) => p.id !== id))
+      setProjects((current) => current.filter((project) => project.id !== id))
+    } catch (e: any) { setError(e?.message ?? 'Could not delete project.') }
+  }
+
+  async function saveFigmaToken() {
+    if (!figmaToken.trim() || figmaBusy) return
+    setFigmaBusy(true)
+    setFigmaStep('Verifying token…')
+    setError(null)
+    try {
+      const result = await connectFigmaToken(figmaToken.trim())
+      setFigmaStatus({ connected: true, user: result.user })
+      setFigmaToken('')
+      setShowToken(false)
+      setShowTokenInput(false)
+      setFigmaStep('Connected')
     } catch (e: any) {
-      setError(e?.message ?? 'Failed to delete project')
+      setError(e?.message ?? 'Could not connect this Figma token.')
+      setFigmaStep(null)
+    } finally {
+      setFigmaBusy(false)
+      window.setTimeout(() => setFigmaStep(null), 1600)
     }
+  }
+
+  async function importFigma() {
+    if (!figmaUrl.trim() || !detectedFileKey || figmaBusy) return
+    setFigmaBusy(true)
+    setFigmaStep('Reading design file…')
+    setFigmaResult(null)
+    setError(null)
+    try {
+      const result = await importFigmaByUrl({
+        figma_url: figmaUrl.trim(),
+        project_name: 'Figma Import',
+        access_token: figmaToken.trim() || undefined,
+      })
+      setFigmaResult(result)
+      setFigmaStep('Import complete')
+      setFigmaStatus((status) => ({ ...status, connected: true }))
+      setShowTokenInput(false)
+      await refreshFigmaProjects()
+    } catch (e: any) {
+      setError(e?.message ?? 'Import failed. Check the file link and access token.')
+      setFigmaStep(null)
+    } finally {
+      setFigmaBusy(false)
+      window.setTimeout(() => setFigmaStep(null), 1800)
+    }
+  }
+
+  const scrollToCreate = () => {
+    document.getElementById('studio-projects')?.scrollIntoView({ behavior: 'smooth' })
+    window.setTimeout(() => createRef.current?.focus(), 180)
+  }
+  const scrollToImport = () => {
+    document.getElementById('studio-figma')?.scrollIntoView({ behavior: 'smooth' })
+    window.setTimeout(() => importRef.current?.focus(), 180)
   }
 
   return (
     <PageTransition>
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-          <div>
-            <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">Dashboard</h1>
-            <p className="text-muted-foreground mt-1">Manage your projects and Figma integrations.</p>
+      <section className="studio-dashboard">
+        <header className="studio-header">
+          <div className="studio-breadcrumb"><span>WORKSPACE</span><ChevronRight size={13}/><b>OVERVIEW</b></div>
+          <div className="studio-header-actions">
+            <span className={`studio-connection ${figmaStatus.connected ? 'is-connected' : ''}`}><i/>{figmaStatus.connected ? 'Figma connected' : 'Figma not connected'}</span>
+            <button className="studio-create-top" onClick={scrollToCreate}><Plus size={15}/> New project</button>
           </div>
-          <div className="flex items-center gap-3">
-            <Badge variant="gradient" className="text-xs">
-              {projects.length} project{projects.length !== 1 ? 's' : ''}
-            </Badge>
+        </header>
+
+        {error && <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="studio-error" role="alert"><span><b>Something needs attention</b><small>{error}</small></span><button onClick={() => setError(null)} aria-label="Dismiss error">×</button></motion.div>}
+
+        <section className="studio-welcome">
+          <div className="studio-welcome-copy">
+            <div className="studio-overline"><span/>YOUR DESIGN WORKSPACE</div>
+            <h1>Make the details<br/>feel <em>considered.</em></h1>
+            <p>A quieter place to move from a considered design system to components your team can build with.</p>
+            <div className="studio-welcome-actions"><button className="studio-button-primary" onClick={scrollToImport}>Import a Figma file <ArrowRight size={15}/></button><button className="studio-button-link" onClick={scrollToCreate}>Start a project <ArrowUpRight size={14}/></button></div>
+            <div className="studio-welcome-foot"><span><Circle size={7} fill="currentColor"/> PRIVATE WORKSPACE</span><span>DESINIFY / STUDIO</span></div>
           </div>
-        </div>
-
-        {/* Global Error Banner */}
-        {error && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mb-6 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs sm:text-sm text-red-300 flex items-start gap-3 backdrop-blur-md"
-          >
-            <span className="text-red-400 font-bold shrink-0 text-base">⚠️</span>
-            <div className="flex-1">
-              <div className="font-semibold text-red-200">Import Issue</div>
-              <div className="mt-0.5 leading-relaxed">{error}</div>
+          <div className="studio-stage" role="img" aria-label="A dimensional design board with an interface layout, color swatches, and a code handoff card" onPointerMove={(event) => { const bounds = event.currentTarget.getBoundingClientRect(); event.currentTarget.style.setProperty('--tilt-x', `${((event.clientY - bounds.top) / bounds.height - .5) * -2.4}deg`); event.currentTarget.style.setProperty('--tilt-y', `${((event.clientX - bounds.left) / bounds.width - .5) * 2.8}deg`) }} onPointerLeave={(event) => { event.currentTarget.style.setProperty('--tilt-x', '0deg'); event.currentTarget.style.setProperty('--tilt-y', '0deg') }}>
+            <div className="studio-stage-grid"/><div className="studio-stage-light"/>
+            <div className="stage-board">
+              <div className="stage-board-bar"><span className="stage-brand-mark">d.</span><span>FIELD NOTES / WEB</span><span className="stage-bar-status"><i/>WORKING FILE</span></div>
+              <div className="stage-board-canvas"><div className="stage-canvas-label">01 — HOMEPAGE / DESKTOP</div><div className="stage-artwork"><div className="stage-art-copy"><small>MADE TO LAST</small><b>Objects<br/>with a point<br/><i>of view.</i></b><span>DISCOVER THE COLLECTION <ArrowRight size={10}/></span></div><div className="stage-art-product"><div className="stage-sun"/><div className="stage-vase"><i/><b/></div><div className="stage-plinth"/></div><span className="stage-art-index">FIG. 01</span></div><div className="stage-token-row"><span><i className="swatch-clay"/> CLAY / 06</span><span><i className="swatch-olive"/> MOSS / 04</span><span><i className="swatch-paper"/> BONE / 01</span><span className="stage-dimension">1440 × 960</span></div></div>
+              <div className="stage-board-rail"><span>⌘</span><span>◫</span><span>◈</span><span>⌖</span><span>＋</span></div>
             </div>
-            <button
-              onClick={() => setError(null)}
-              className="text-red-400 hover:text-red-200 text-xs px-2 py-1 rounded bg-white/5"
-            >
-              Dismiss
-            </button>
-          </motion.div>
-        )}
-
-        {/* Import Results */}
-        {figmaResult && (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mb-8"
-          >
-            <SpotlightCard className="rounded-2xl">
-              <div className="glass rounded-2xl p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="font-display text-lg font-semibold text-white">Import Complete ✓</h3>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      File Key: <code className="font-mono text-cyan-400">{figmaResult.figma_file_key}</code> &middot; {figmaResult.stats?.total_frames || 0} frames &middot; {figmaResult.stats?.total_components || 0} components &middot; {figmaResult.colors.length} colors &middot; {figmaResult.typography.length} typography styles
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => navigate('/dashboard/figma/' + figmaResult.project_id)}
-                    className="px-3 py-1.5 rounded-lg bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30 border border-indigo-500/30 transition-colors text-xs font-medium"
-                  >
-                    View Details &rarr;
-                  </button>
-                </div>
-                <FigmaParserPanels
-                  pages={figmaResult.pages}
-                  frames={figmaResult.frames}
-                  components={figmaResult.components}
-                  images={figmaResult.images}
-                  colors={figmaResult.colors}
-                  typography={figmaResult.typography}
-                  stats={figmaResult.stats}
-                  onSelectFrame={() => navigate('/dashboard/figma/' + figmaResult.project_id)}
-                />
-              </div>
-            </SpotlightCard>
-          </motion.div>
-        )}
-
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)] gap-8">
-          {/* Sidebar */}
-          <aside className="space-y-6 lg:sticky lg:top-24">
-            {/* Stats mini-cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {topStats.map((stat) => (
-                <SpotlightCard key={stat.label} className="rounded-xl">
-                  <div className="glass rounded-xl p-3 text-center">
-                    <div className="text-lg">{stat.icon}</div>
-                    <div className="text-lg font-semibold font-display mt-1">{stat.value}</div>
-                    <div className="text-[10px] text-muted-foreground">{stat.label}</div>
-                  </div>
-                </SpotlightCard>
-              ))}
-            </div>
-
-            {/* Figma Integration Card */}
-            <SpotlightCard className="rounded-2xl">
-              <div className="glass rounded-2xl p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="font-display font-semibold text-sm text-white">Figma Sync Studio</h3>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">Parse frames, styles, and vector tokens.</p>
-                  </div>
-                  {figmaStatus.connected ? (
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      Connected
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">
-                      Token Required
-                    </span>
-                  )}
-                </div>
-
-                {/* Token Status / Input Area */}
-                {figmaStatus.connected && !showTokenInput ? (
-                  <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="h-7 w-7 rounded-lg bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center shrink-0">
-                        🎨
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-medium text-white text-[11px] truncate">
-                          {figmaStatus.user?.handle ? `@${figmaStatus.user.handle}` : 'Personal Token Active'}
-                        </div>
-                        <div className="text-[10px] text-slate-400">Authenticated with Figma</div>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => setShowTokenInput(true)}
-                      className="text-[10px] text-indigo-400 hover:text-indigo-300 font-medium px-2 py-1 rounded bg-white/5 hover:bg-white/10 transition-colors"
-                    >
-                      Update
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-2 rounded-xl bg-black/30 border border-white/10 p-3">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-medium text-slate-300">Personal Access Token</label>
-                      <a
-                        href="https://www.figma.com/settings"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[10px] text-indigo-400 hover:text-indigo-300 transition-colors"
-                      >
-                        Get Token &rarr;
-                      </a>
-                    </div>
-                    <Input
-                      type="password"
-                      value={figmaToken}
-                      onChange={(e) => setFigmaToken(e.target.value)}
-                      placeholder="figd_..."
-                      className="text-xs h-8 bg-black/40 border-white/15"
-                    />
-                    <div className="flex gap-2 pt-1">
-                      <Button
-                        size="sm"
-                        className="flex-1 h-7 text-xs bg-indigo-600 hover:bg-indigo-500 text-white"
-                        disabled={figmaBusy || !figmaToken.trim()}
-                        onClick={async () => {
-                          setFigmaBusy(true)
-                          setFigmaStep('Validating...')
-                          setError(null)
-                          try {
-                            const res = await connectFigmaToken(figmaToken.trim())
-                            setFigmaStep('Connected ✓')
-                            setFigmaStatus({
-                              connected: true,
-                              user: res.user,
-                            })
-                            setShowTokenInput(false)
-                          } catch (e: any) {
-                            setError(e?.message ?? 'Failed to connect token')
-                            setFigmaStep(null)
-                          } finally {
-                            setFigmaBusy(false)
-                            setTimeout(() => setFigmaStep(null), 1500)
-                          }
-                        }}
-                      >
-                        {figmaBusy && figmaStep ? figmaStep : 'Save Token'}
-                      </Button>
-                      {figmaStatus.connected && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 text-xs text-slate-400"
-                          onClick={() => setShowTokenInput(false)}
-                        >
-                          Cancel
-                        </Button>
-                      )}
-                    </div>
-                    <p className="text-[9px] text-slate-500 leading-normal">
-                      Figma Settings &rarr; Security &rarr; Personal access tokens &rarr; Generate new token.
-                    </p>
-                  </div>
-                )}
-
-                {/* File URL Input */}
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs text-slate-300 font-medium">Figma File URL or Key</label>
-                    {detectedFileKey && (
-                      <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
-                        <span>✓</span> Key: {detectedFileKey.slice(0, 8)}...
-                      </span>
-                    )}
-                  </div>
-                  <Input
-                    value={figmaUrl}
-                    onChange={(e) => setFigmaUrl(e.target.value)}
-                    placeholder="https://www.figma.com/design/... or /file/..."
-                    className="text-xs h-9 bg-black/40 border-white/15"
-                  />
-                  {figmaUrl.trim() && !detectedFileKey && (
-                    <p className="text-[10px] text-amber-400/90 leading-tight">
-                      Note: Paste any standard Figma link (/design, /file, /proto, /board) or raw file key.
-                    </p>
-                  )}
-                </div>
-
-                {/* Import Action Button */}
-                <Button
-                  size="sm"
-                  className="w-full h-9 bg-gradient-to-r from-indigo-500 to-cyan-500 hover:from-indigo-600 hover:to-cyan-600 text-white font-medium text-xs shadow-lg shadow-indigo-500/20"
-                  disabled={figmaBusy || !figmaUrl.trim()}
-                  onClick={async () => {
-                    setFigmaBusy(true)
-                    setFigmaStep('Importing design...')
-                    setError(null)
-                    setFigmaResult(null)
-                    try {
-                      const res = await importFigmaByUrl({
-                        figma_url: figmaUrl.trim(),
-                        project_name: 'Figma Import',
-                        access_token: figmaToken.trim() || undefined,
-                      })
-                      setFigmaResult(res)
-                      setFigmaStep('Complete ✓')
-                      setFigmaStatus((prev) => ({ ...prev, connected: true }))
-                      setShowTokenInput(false)
-                      await refreshFigmaProjects()
-                    } catch (e: any) {
-                      setError(e?.message ?? 'Import failed. Check your Figma URL and token.')
-                      setFigmaStep(null)
-                    } finally {
-                      setFigmaBusy(false)
-                      setTimeout(() => setFigmaStep(null), 1500)
-                    }
-                  }}
-                >
-                  {figmaBusy && figmaStep ? figmaStep : 'Import Figma Design'}
-                </Button>
-              </div>
-            </SpotlightCard>
-
-            {/* Figma Projects */}
-            {figmaProjectsLoading ? (
-              <AILoadingState lines={2} />
-            ) : figmaProjects.length > 0 ? (
-              <SpotlightCard className="rounded-2xl">
-                <div className="glass rounded-2xl p-5">
-                  <h3 className="font-display font-semibold text-sm mb-3">Imported Projects</h3>
-                  <div className="space-y-2">
-                    {figmaProjects.map((fp) => (
-                      <FigmaProjectCard
-                        key={fp.id}
-                        project={fp}
-                        onClick={() => navigate('/dashboard/figma/' + fp.id)}
-                        onDelete={async () => {
-                          await deleteFigmaProject(fp.id)
-                          await refreshFigmaProjects()
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </SpotlightCard>
-            ) : (
-              <SpotlightCard className="rounded-2xl">
-                <div className="glass rounded-2xl p-5 text-sm text-muted-foreground">
-                  <div className="font-display font-semibold text-sm mb-2 text-white">No imported Figma projects yet.</div>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Connect your Figma token and paste a file URL above to extract frames, components, color tokens, and generate clean React code.
-                  </p>
-                </div>
-              </SpotlightCard>
-            )}
-          </aside>
-
-          {/* Main content */}
-          <div className="space-y-6">
-            {/* Create project */}
-            <SpotlightCard className="rounded-2xl">
-              <div className="glass rounded-2xl p-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                  <Input
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    placeholder="New project name..."
-                    className="flex-1"
-                    onKeyDown={(e) => e.key === 'Enter' && createProject()}
-                  />
-                  <Button
-                    onClick={createProject}
-                    disabled={creating || !newName.trim()}
-                    variant="gradient"
-                    className="w-full sm:w-auto"
-                  >
-                    {creating ? 'Creating...' : 'Create project'}
-                  </Button>
-                </div>
-              </div>
-            </SpotlightCard>
-
-            {/* Projects list */}
-            <SpotlightCard className="rounded-2xl">
-              <div className="glass rounded-2xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-border/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                  <h3 className="font-display font-semibold">Projects</h3>
-                  <span className="text-xs text-muted-foreground">
-                    {loading ? 'Loading...' : `${projects.length} total`}
-                  </span>
-                </div>
-                <div className="divide-y divide-border/50">
-                  {loading ? (
-                    <AILoadingState lines={3} />
-                  ) : projects.length === 0 ? (
-                    <div className="p-8 text-center">
-                      <div className="text-2xl mb-3">🚀</div>
-                      <p className="text-sm text-muted-foreground">No projects yet. Create your first project above.</p>
-                    </div>
-                  ) : (
-                    projects.map((p) => (
-                      <div key={p.id} className="p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:bg-white/[0.02] transition-colors">
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-indigo-500/20 to-fuchsia-500/20 flex items-center justify-center shrink-0">
-                            <span className="text-sm font-semibold text-indigo-300">{p.name[0]?.toUpperCase()}</span>
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-medium text-sm truncate">{p.name}</div>
-                            <div className="text-xs text-muted-foreground">Created {new Date(p.created_at).toLocaleDateString()}</div>
-                          </div>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => deleteProject(p.id)}
-                          className="text-muted-foreground hover:text-red-400 shrink-0 self-stretch sm:self-auto"
-                        >
-                          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
-                          </svg>
-                        </Button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </SpotlightCard>
-
-            {/* Bottom stats */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-              {bottomStats.map((stat) => (
-                <SpotlightCard key={stat.label} className="rounded-xl">
-                  <div className="glass rounded-xl p-3 text-center">
-                    <div className="text-lg">{stat.icon}</div>
-                    <div className="text-lg font-semibold font-display mt-1">{stat.value}</div>
-                    <div className="text-[10px] text-muted-foreground">{stat.label}</div>
-                  </div>
-                </SpotlightCard>
-              ))}
-            </div>
+            <div className="stage-inspector"><div className="stage-inspector-head"><span>COMPONENT</span><span>···</span></div><div className="stage-inspector-preview"><span/><i/><b/></div><div className="stage-inspector-title">Product card <small>Auto layout · 24px</small></div><div className="stage-inspector-rule"/><div className="stage-inspector-line"><span>Radius</span><b>12 px</b></div><div className="stage-inspector-line"><span>Surface</span><i className="swatch-clay"/><b>#C98568</b></div><div className="stage-inspector-footer"><span/> READY FOR HANDOFF <ArrowUpRight size={11}/></div></div>
+            <div className="stage-floating-tag"><Layers3 size={12}/> DESIGN SYSTEM <span>02 / 04</span></div>
+            <div className="stage-depth-mark">FIG. 01 <i/></div>
           </div>
-        </div>
+        </section>
+
+        <section className="studio-stat-strip" aria-label="Workspace overview">
+          <div className="studio-stat-intro"><span>AT A GLANCE</span><small>Live workspace data</small></div>
+          <div className="studio-stat"><span className="studio-stat-icon"><FolderKanban size={16}/></span><span><b>{projects.length}</b><small>Projects</small></span><i>01</i></div>
+          <div className="studio-stat"><span className="studio-stat-icon"><FileCode2 size={16}/></span><span><b>{figmaProjects.length}</b><small>Figma files</small></span><i>02</i></div>
+          <div className="studio-stat"><span className="studio-stat-icon"><Layers3 size={16}/></span><span><b>{totalComponents}</b><small>Components</small></span><i>03</i></div>
+          <div className="studio-stat"><span className="studio-stat-icon"><Palette size={16}/></span><span><b>{totalColors}</b><small>Color styles</small></span><i>04</i></div>
+        </section>
+
+        <section className="studio-import-section" id="studio-figma">
+          <div className="studio-section-heading"><div><div className="studio-overline"><span/>FROM FIGMA TO YOUR WORKSPACE</div><h2>Bring the system in.</h2><p>Connect once, then import any file you have access to.</p></div><div className={`studio-figma-state ${figmaStatus.connected ? 'connected' : ''}`}><span/>{figmaStatus.connected ? 'Connected' : 'Setup required'}</div></div>
+          <div className="studio-import-cards">
+            <article className="studio-import-card"><div className="studio-card-index">A <span>CONNECTION</span></div><h3>Connect your Figma account</h3><p>Use a personal access token to read your files and extract frames, styles, and components.</p>
+              {figmaStatus.connected && !showTokenInput ? <div className="studio-connected-account"><span className="studio-connected-check"><Check size={15}/></span><span><b>{figmaStatus.user?.handle ? `@${figmaStatus.user.handle}` : 'Personal token active'}</b><small>Figma access verified</small></span><button onClick={() => setShowTokenInput(true)}>Update token</button></div> : <div className="studio-token-fields"><label htmlFor="studio-token">PERSONAL ACCESS TOKEN</label><div className="studio-input-shell"><Input id="studio-token" type={showToken ? 'text' : 'password'} autoComplete="off" value={figmaToken} onChange={(event) => setFigmaToken(event.target.value)} placeholder="figd_••••••••••••••"/><button type="button" onClick={() => setShowToken((value) => !value)} aria-label={showToken ? 'Hide token' : 'Show token'}>{showToken ? <EyeOff size={15}/> : <Eye size={15}/>}</button></div><div className="studio-token-actions"><Button size="sm" disabled={!figmaToken.trim() || figmaBusy} onClick={() => void saveFigmaToken()}>{figmaBusy && figmaStep ? figmaStep : 'Save token'} <ArrowRight size={13}/></Button><a href="https://www.figma.com/settings" target="_blank" rel="noreferrer">Get a token <ArrowUpRight size={12}/></a>{figmaStatus.connected && <button className="studio-cancel" onClick={() => setShowTokenInput(false)}>Cancel</button>}</div></div>}
+              <div className="studio-privacy-note"><span/> Token is stored with your account and never shown here again.</div>
+            </article>
+            <article className="studio-import-card"><div className="studio-card-index">B <span>FILE SOURCE</span></div><h3>Choose a design file</h3><p>Paste a Figma URL or file key. Your original file stays untouched.</p><label htmlFor="studio-figma-url">FIGMA FILE LINK OR KEY</label><div className="studio-input-shell"><Input id="studio-figma-url" ref={importRef} value={figmaUrl} onChange={(event) => setFigmaUrl(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && void importFigma()} placeholder="figma.com/design/…"/><FileCode2 size={16}/></div>{figmaUrl.trim() && <div className={`studio-key-hint ${detectedFileKey ? 'valid' : ''}`}>{detectedFileKey ? <><Check size={12}/> File key recognized <span>{detectedFileKey.slice(0, 10)}…</span></> : 'Use a standard Figma link or file key.'}</div>}<div className="studio-file-actions"><Button size="sm" disabled={!detectedFileKey || figmaBusy} onClick={() => void importFigma()}>{figmaBusy && figmaStep ? figmaStep : 'Import design'} <ArrowRight size={13}/></Button><span>{figmaStatus.connected ? 'Account connected' : 'A token is needed for private files'}</span></div></article>
+          </div>
+          {figmaBusy && <div className="studio-progress"><span/><span/><span/><span/><span/><small>{figmaStep || 'Working…'}</small></div>}
+          {figmaResult && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="studio-result"><div className="studio-result-heading"><span><Check size={16}/></span><div><b>File imported</b><small>{figmaResult.stats?.total_frames || 0} frames · {figmaResult.stats?.total_components || 0} components · {figmaResult.colors.length} colors · {figmaResult.typography.length} type styles</small></div><button onClick={() => navigate(`/dashboard/figma/${figmaResult.project_id}`)}>Open file <ArrowRight size={13}/></button></div><FigmaParserPanels pages={figmaResult.pages} frames={figmaResult.frames} components={figmaResult.components} images={figmaResult.images} colors={figmaResult.colors} typography={figmaResult.typography} stats={figmaResult.stats} onSelectFrame={() => navigate(`/dashboard/figma/${figmaResult.project_id}`)}/></motion.div>}
+        </section>
+
+        <section className="studio-project-section" id="studio-projects">
+          <div className="studio-section-heading studio-project-heading"><div><div className="studio-overline"><span/>IN PROGRESS</div><h2>Your projects <sup>{projects.length.toString().padStart(2, '0')}</sup></h2><p>A small view of everything you are shaping.</p></div><div className="studio-project-tools"><label className="studio-search"><Search size={15}/><input aria-label="Search projects" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a project"/><kbd>/</kbd></label><button className="studio-create-secondary" onClick={scrollToCreate}><Plus size={14}/> New project</button></div></div>
+          <div className="studio-create-row"><span><Plus size={16}/></span><Input ref={createRef} value={newName} onChange={(event) => setNewName(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && void createProject()} placeholder="Name your next project…" aria-label="New project name"/><button disabled={!newName.trim() || creating} onClick={() => void createProject()}>{creating ? 'Creating…' : 'Create project'} <ArrowRight size={14}/></button></div>
+          {loading ? <div className="studio-loading"><AILoadingState lines={3}/></div> : visibleProjects.length ? <div className="studio-project-grid">{visibleProjects.map((project, index) => <article className="studio-project-card" key={project.id}><div className="studio-project-card-top"><span className={`studio-project-tile tile-${index % 4}`}>{project.name.slice(0, 1).toUpperCase()}</span><button aria-label={`Delete ${project.name}`} onClick={() => void deleteProject(project.id)}><Trash2 size={15}/></button></div><h3>{project.name}</h3><div className="studio-project-date">CREATED {new Date(project.created_at).toLocaleDateString()}</div><div className="studio-project-card-foot"><span><i/> DESIGN PROJECT</span><ArrowUpRight size={14}/></div></article>)}</div> : <div className="studio-empty"><div className="studio-empty-art"><span/><span/><b>+</b></div><div className="studio-overline"><span/>ROOM TO MAKE</div><h3>{search ? 'No projects found.' : 'Start with a blank canvas.'}</h3><p>{search ? 'Try another name or clear your search.' : 'Create a project or import a Figma file to bring your first design into the studio.'}</p><div><button className="studio-button-primary" onClick={scrollToCreate}><Plus size={14}/> Create project</button><button className="studio-button-link" onClick={scrollToImport}>Import a file <ArrowRight size={14}/></button></div></div>}
+        </section>
+
+        <section className="studio-library-section"><div className="studio-section-heading"><div><div className="studio-overline"><span/>RECENTLY IMPORTED</div><h2>Figma files</h2><p>Explore extracted frames, components, and tokens.</p></div><button className="studio-button-link" onClick={scrollToImport}>Import a file <ArrowRight size={14}/></button></div>{figmaProjectsLoading ? <div className="studio-loading"><AILoadingState lines={2}/></div> : figmaProjects.length > 0 ? <div className="studio-figma-grid">{figmaProjects.map((project) => <FigmaProjectCard key={project.id} project={project} onClick={() => navigate(`/dashboard/figma/${project.id}`)} onDelete={async () => { try { await deleteFigmaProject(project.id); await refreshFigmaProjects() } catch (e: any) { setError(e?.message ?? 'Could not delete imported file.') } }}/>)}</div> : <div className="studio-library-empty"><span><FileCode2 size={17}/></span><div><b>No imported files yet</b><small>Connect Figma and import a source file to see it here.</small></div><button onClick={scrollToImport}>Connect Figma <ArrowRight size={13}/></button></div>}</section>
+        <footer className="studio-dashboard-footer"><span>DESINIFY <i>AI</i> / DESIGN WORKSPACE</span><span>DESIGNED TO MOVE WITH YOUR PROCESS</span><span>01 — 04</span></footer>
       </section>
     </PageTransition>
   )

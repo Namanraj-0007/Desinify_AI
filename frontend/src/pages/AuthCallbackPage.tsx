@@ -7,7 +7,7 @@ import AILoadingState from '../components/ui/AILoadingState'
 /**
  * AuthCallbackPage
  * Handles browser redirects from OAuth providers (e.g., Google).
- * Reads `?token=<jwt>` from the query parameters, persists it to auth state and
+ * Reads a session token from the redirect fragment (or legacy query string), persists it to auth state and
  * localStorage, then redirects to the user dashboard.
  * If no token is provided or an error is present, redirects to `/login` with an error message.
  */
@@ -18,22 +18,20 @@ export default function AuthCallbackPage() {
 
   useEffect(() => {
     const searchParams = new URLSearchParams(location.search)
-    const token = searchParams.get('token')
+    const fragmentParams = new URLSearchParams(location.hash.replace(/^#/, ''))
+    const token = fragmentParams.get('token') || searchParams.get('token')
     const error = searchParams.get('error')
 
     if (token && token.trim()) {
       const cleanToken = token.trim()
       // Store in AuthContext and localStorage
       setSessionToken(cleanToken)
-      localStorage.setItem('access_token', cleanToken)
-      localStorage.setItem('token', cleanToken)
-
       // Navigate to dashboard
       navigate('/dashboard', { replace: true })
     } else {
       // Missing token or OAuth error: redirect to /login with error message
       const errorMessage = error
-        ? decodeURIComponent(error)
+        ? error
         : 'Google sign-in was cancelled or failed to issue a session token.'
 
       navigate('/login', {

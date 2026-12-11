@@ -27,7 +27,7 @@ from app.routers.figma import router as figma_router
 from app.routers.code_generation import router as code_generation_router
 
 from app.services.mongo_health import ping_mongo
-from app.services.mongo import set_mongo_fallback_enabled
+from app.services.mongo import get_collection, set_mongo_fallback_enabled
 
 
 def create_app() -> FastAPI:
@@ -83,6 +83,16 @@ def create_app() -> FastAPI:
         except Exception as exc:
             set_mongo_fallback_enabled(True)
             print(f"[startup] MongoDB check skipped due to error: {exc}")
+
+        try:
+            await get_collection('users').create_index('email', unique=True)
+        except Exception as exc:
+            print(f"[startup] User email index unavailable: {exc}")
+
+        try:
+            await get_collection('oauth_states').create_index('expires_at', expireAfterSeconds=0)
+        except Exception as exc:
+            print(f"[startup] OAuth state expiry index unavailable: {exc}")
 
     app.include_router(auth_router, prefix=settings.api_prefix)
     app.include_router(projects_router, prefix=settings.api_prefix)

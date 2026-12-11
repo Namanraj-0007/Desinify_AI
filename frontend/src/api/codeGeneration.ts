@@ -48,8 +48,9 @@ export type GenerationVersion = {
 
 export type OptimizeCodeRequest = {
   generation_id: string
-  improvement_type: 'structure' | 'accessibility' | 'responsiveness' | 'tailwind' | 'naming'
+  improvement_type: 'structure' | 'accessibility' | 'responsiveness' | 'tailwind' | 'naming' | 'custom'
   framework: string
+  prompt?: string
 }
 
 export type ExportRequest = {
@@ -101,6 +102,24 @@ export async function downloadGenerationZip(generationId: string): Promise<Blob>
     responseType: 'blob',
   })
   return res.data
+}
+
+export async function downloadGenerationTar(generationId: string): Promise<Blob> {
+  const res = await API.post('/codegen/export-tar', { generation_id: generationId, format: 'tar' }, {
+    responseType: 'blob',
+  })
+  return res.data
+}
+
+export function saveBlobAsFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 // ─── Streaming API ──────────────────────────────────────────────
@@ -183,15 +202,8 @@ export function createGenerationStream(
 // ─── Helpers ────────────────────────────────────────────────────
 
 export function downloadFilesAsZip(generationId: string, filename?: string) {
-  downloadGenerationZip(generationId).then((blob) => {
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename || `designify-project-${generationId.slice(0, 8)}.zip`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+  return downloadGenerationZip(generationId).then((blob) => {
+    saveBlobAsFile(blob, filename || `designify-project-${generationId.slice(0, 8)}.zip`)
   })
 }
 
