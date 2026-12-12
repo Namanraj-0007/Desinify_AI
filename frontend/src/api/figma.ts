@@ -116,6 +116,17 @@ export type FigmaProjectDetail = {
   typography: TypographyDetail[]
 }
 
+export type FigmaLayerNode = {
+  id: string
+  name: string
+  type: string
+  children_count: number
+  children: FigmaLayerNode[]
+  width?: number | null
+  height?: number | null
+  truncated?: boolean
+}
+
 export type ImageRenderResult = {
   images: Record<string, string> // node_id -> image_url
 }
@@ -192,6 +203,11 @@ export async function listFigmaProjects(): Promise<{ projects: FigmaProjectSumma
 
 export async function getFigmaProjectDetail(id: string): Promise<FigmaProjectDetail> {
   const res = await API.get(`/figma/projects/${id}`)
+  return res.data
+}
+
+export async function getFigmaProjectLayerTree(id: string): Promise<{ layers: FigmaLayerNode[]; truncated: boolean }> {
+  const res = await API.get(`/figma/projects/${id}/tree`)
   return res.data
 }
 

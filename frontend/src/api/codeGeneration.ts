@@ -29,6 +29,8 @@ export type GeneratedCodeResponse = {
   created_at: string
 }
 
+export type CodeProposalResponse = Omit<GeneratedCodeResponse, 'generation_id'>
+
 export type GenerationVersion = {
   id: string
   project_id: string
@@ -81,8 +83,18 @@ export async function getGeneration(generationId: string): Promise<GenerationVer
   return res.data
 }
 
+export async function saveGeneration(generationId: string, files: FileOutput[]): Promise<GeneratedCodeResponse> {
+  const res = await API.post('/codegen/save', { generation_id: generationId, files })
+  return res.data
+}
+
 export async function regenerateCode(payload: OptimizeCodeRequest): Promise<GeneratedCodeResponse> {
   const res = await API.post('/codegen/regenerate', payload)
+  return res.data
+}
+
+export async function proposeCodeChanges(payload: OptimizeCodeRequest): Promise<CodeProposalResponse> {
+  const res = await API.post('/codegen/propose', payload)
   return res.data
 }
 

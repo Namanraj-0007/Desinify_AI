@@ -32,6 +32,7 @@ type Props = {
   }
   onSelectFrame?: (frame: FrameDetail) => void
   selectedFrameId?: string | null
+  selectedFrameIds?: string[]
   onRenderImage?: (image: ImageDetail) => void
   renderedUrls?: Record<string, string>
   onBack?: () => void
@@ -55,6 +56,7 @@ export function FigmaParserPanels({
   stats,
   onSelectFrame,
   selectedFrameId,
+  selectedFrameIds,
   onRenderImage,
   renderedUrls,
   onBack,
@@ -132,6 +134,7 @@ export function FigmaParserPanels({
               frames={frames}
               onSelectFrame={onSelectFrame}
               selectedFrameId={selectedFrameId}
+              selectedFrameIds={selectedFrameIds}
             />
           )}
           {activeTab === 'components' && (

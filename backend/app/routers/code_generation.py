@@ -23,6 +23,8 @@ from app.schemas.code_generation import (
     OptimizeCodeRequest,
     ExportRequest,
     FileOutput,
+    SaveGenerationRequest,
+    CodeProposalResponse,
 )
 from app.services.code_generation_service import (
     generate_code,
@@ -40,6 +42,75 @@ router = APIRouter(prefix="/codegen", tags=["code-generation"])
 # Collections
 figma_projects_collection = get_collection("figma_projects")
 code_generations_collection = get_collection("code_generations")
+
+
+@router.post("/save", response_model=GeneratedCodeResponse)
+async def save_generation(
+    payload: SaveGenerationRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Save editor changes as a new, immutable generation version."""
+    try:
+        generation_id = ObjectId(payload.generation_id)
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail="Generation not found") from exc
+
+    previous = await code_generations_collection.find_one(
+        {"_id": generation_id, "user_id": user_id}
+    )
+    if not previous:
+        raise HTTPException(status_code=404, detail="Generation not found")
+
+    paths = set()
+    total_bytes = 0
+    files = []
+    for file in payload.files:
+        path = file.path.strip().replace("\\", "/")
+        parts = path.split("/")
+        if not path or path.startswith("/") or ":" in path or any(part in ("", ".", "..") for part in parts):
+            raise HTTPException(status_code=422, detail=f"Invalid project file path: {file.path}")
+        if path in paths:
+            raise HTTPException(status_code=422, detail=f"Duplicate project file path: {path}")
+        paths.add(path)
+        total_bytes += len(file.content.encode("utf-8"))
+        if total_bytes > 20 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Project files exceed the 20 MB save limit")
+        files.append({"path": path, "content": file.content, "language": file.language})
+
+    version_number = await code_generations_collection.count_documents(
+        {"project_id": previous["project_id"], "user_id": user_id}
+    ) + 1
+    folder_structure = sorted({
+        "/".join(parts[:index])
+        for file in files
+        for parts in [file["path"].split("/")]
+        for index in range(1, len(parts))
+    })
+    saved = {
+        key: previous.get(key)
+        for key in ("project_id", "project_name", "figma_file_key", "framework", "typescript", "tailwind", "optimization_level", "frame_ids", "stats")
+    }
+    saved.update({
+        "user_id": user_id,
+        "version_number": version_number,
+        "files": files,
+        "folder_structure": folder_structure,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "generation_method": "editor_save",
+    })
+    result = await code_generations_collection.insert_one(saved)
+    return GeneratedCodeResponse(
+        generation_id=str(result.inserted_id),
+        project_id=saved["project_id"],
+        framework=saved.get("framework", "react"),
+        typescript=saved.get("typescript", True),
+        tailwind=saved.get("tailwind", True),
+        files=[FileOutput(**file) for file in files],
+        folder_structure=folder_structure,
+        stats=saved.get("stats") or {},
+        frame_ids=saved.get("frame_ids", []),
+        created_at=saved["created_at"],
+    )
 
 
 @router.post("/generate", response_model=GeneratedCodeResponse)
@@ -312,6 +383,67 @@ async def regenerate(
     except Exception as e:
         logger.exception("Optimization failed")
         raise HTTPException(status_code=500, detail=f"Optimization failed: {str(e)}")
+
+
+@router.post("/propose", response_model=CodeProposalResponse)
+async def propose_code_changes(
+    payload: OptimizeCodeRequest,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Generate a review-only AI proposal without saving or activating it."""
+    try:
+        previous = await code_generations_collection.find_one(
+            {"_id": ObjectId(payload.generation_id), "user_id": user_id}
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail="Generation not found") from exc
+    if not previous:
+        raise HTTPException(status_code=404, detail="Generation not found")
+
+    try:
+        design_doc = await figma_projects_collection.find_one(
+            {"_id": ObjectId(previous["project_id"]), "user_id": user_id},
+            {"project_name": 1, "parsed.design_tokens": 1},
+        )
+        design_tokens = ((design_doc or {}).get("parsed") or {}).get("design_tokens") or {}
+        selected_ids = set(previous.get("frame_ids", []))
+        selected_frames = [frame for frame in design_tokens.get("frames", []) if frame.get("id") in selected_ids]
+        design_context = {
+            "project": (design_doc or {}).get("project_name", previous.get("project_name", "")),
+            "selected_frames": [{key: frame.get(key) for key in ("id", "name", "type", "width", "height", "backgroundColor")} for frame in selected_frames[:12]],
+            "components": [{key: item.get(key) for key in ("name", "type", "width", "height")} for item in design_tokens.get("components", [])[:16]],
+            "colors": [{key: item.get(key) for key in ("name", "hex")} for item in design_tokens.get("colors", [])[:24]],
+            "typography": [{key: item.get(key) for key in ("fontFamily", "fontSize", "fontWeight", "lineHeightPx")} for item in design_tokens.get("typography", [])[:16]],
+            "layout": design_tokens.get("layout", {}),
+        }
+        user_prompt = (payload.prompt or "").strip()[:2800]
+        context_prompt = json.dumps(design_context, ensure_ascii=False, separators=(",", ":"))[:1100]
+        contextual_prompt = f"{user_prompt}\n\nFigma design context (preserve these choices): {context_prompt}".strip()
+
+        proposal = await optimize_generation(
+            previous_generation={
+                "files": previous.get("files", []),
+                "folder_structure": previous.get("folder_structure", []),
+                "stats": previous.get("stats", {}),
+            },
+            improvement_type=payload.improvement_type,
+            framework=payload.framework,
+            custom_prompt=contextual_prompt[:4000],
+        )
+        return CodeProposalResponse(
+            project_id=previous["project_id"],
+            framework=payload.framework,
+            typescript=previous.get("typescript", True),
+            tailwind=previous.get("tailwind", True),
+            files=[FileOutput(**file) for file in proposal.get("files", [])],
+            folder_structure=proposal.get("folder_structure", []),
+            stats=proposal.get("stats") or {},
+            frame_ids=previous.get("frame_ids", []),
+            created_at=datetime.now(timezone.utc).isoformat(),
+        )
+    except Exception as exc:
+        logger.exception("Failed to prepare an AI code proposal")
+        raise HTTPException(status_code=500, detail=f"Failed to prepare AI proposal: {str(exc)}") from exc
 
 
 @router.post("/export")

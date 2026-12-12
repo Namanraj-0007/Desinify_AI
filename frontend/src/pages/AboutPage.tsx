@@ -41,8 +41,8 @@ function HeroSection() {
             , powered by AI
           </h1>
           <p className="mt-6 text-lg sm:text-xl text-muted-foreground max-w-2xl mx-auto leading-relaxed">
-            Designify AI is an intelligent design-to-code platform that converts UI screenshots, Figma files,
-            and design mockups into clean, reusable React + TypeScript + Tailwind CSS components — in seconds.
+            Designify AI brings Figma files into a workspace where you can inspect their design data, generate
+            a code starting point, refine it, and export the result.
           </p>
           <div className="mt-10 flex flex-col sm:flex-row gap-4 justify-center">
             <MagneticButton>
@@ -80,20 +80,18 @@ function StorySection() {
             </h2>
             <div className="mt-6 space-y-4 text-muted-foreground leading-relaxed">
               <p>
-                Designify AI was born from a simple observation: the gap between design and development is
-                one of the biggest friction points in modern software development. Designers craft beautiful
-                interfaces, but translating those pixels into clean, maintainable code is time-consuming,
-                error-prone, and often frustrating.
+                Designify AI is built around a practical handoff: bringing a Figma file into a workspace,
+                inspecting its structure, and carrying selected frames into code generation. The goal is to
+                make that path easier to follow while keeping the generated code visible and editable.
               </p>
               <p>
-                We set out to build a tool that bridges this gap — not by replacing developers, but by
-                augmenting them. Designify AI uses state-of-the-art AI to understand design structure,
-                extract layout hierarchy, recognize component boundaries, and generate production-ready
-                React code that follows modern best practices.
+                The current product connects to Figma, imports file data, exposes frames and design styles,
+                and provides a code-generation workspace with framework and output options. It is intended
+                as a starting point for implementation, with engineers in control of the final result.
               </p>
               <p>
-                What started as a side project to automate repetitive frontend work has grown into a
-                full-featured platform used by hundreds of designers and developers to ship faster.
+                This page describes the features available in the project today. We avoid publishing user
+                counts or speed claims until those numbers can be backed by product data.
               </p>
             </div>
           </motion.div>
@@ -111,16 +109,16 @@ function StorySection() {
                   Empowering creators to ship faster
                 </h3>
                 <p className="text-muted-foreground leading-relaxed mb-6">
-                  We believe the future of frontend development is AI-assisted. Our mission is to make
-                  the design-to-code pipeline invisible — so developers can focus on logic and architecture,
-                  not pixel-perfect translations.
+                  Our aim is to make the handoff from a Figma file to a code workspace clear and inspectable.
+                  Designify helps with the repetitive first pass while keeping implementation decisions in
+                  the developer’s hands.
                 </p>
                 <div className="space-y-3">
                   {[
-                    'Transform any visual design into clean, reusable code',
-                    'Reduce frontend development time by up to 60%',
-                    'Maintain full control — edit, optimize, and customize generated code',
-                    'Bridge the gap between design teams and engineering teams',
+                    'Import a Figma file and inspect its parsed design data',
+                    'Choose frames and generate code in supported formats',
+                    'Review and refine generated files before exporting',
+                    'Keep project and generation history in your workspace',
                   ].map((item) => (
                     <div key={item} className="flex items-start gap-3 text-sm">
                       <svg className="h-5 w-5 text-indigo-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -139,70 +137,14 @@ function StorySection() {
   )
 }
 
-// ─── How It Works ────────────────────────────────────────────
-
-function HowItWorksSection() {
-  const steps = [
-    { step: '01', title: 'Upload Your Design', desc: 'Drop a screenshot (PNG, JPG, WebP), paste a Figma URL, or import from your connected Figma account. Our AI supports multiple design sources.' },
-    { step: '02', title: 'AI Analyzes the Structure', desc: 'Google Gemini extracts layout hierarchy, typography, colors, spacing, component boundaries, and design tokens from your visual input.' },
-    { step: '03', title: 'Generate React Components', desc: 'Production-ready React 18 components are generated with TypeScript types, Tailwind CSS styling, and proper component decomposition.' },
-    { step: '04', title: 'Refine & Export', desc: 'Edit generated code with AI chat, optimize for accessibility or responsiveness, compare version history, and export as ZIP or TAR.' },
-  ]
-
-  return (
-    <section id="how-it-works" className="relative py-24 sm:py-32 bg-white/[0.02] border-y border-white/5">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <motion.div {...fadeUp} className="text-center mb-16">
-          <Badge variant="gradient" className="mb-4">How It Works</Badge>
-          <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight">
-            From design to code in four steps
-          </h2>
-          <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
-            A streamlined pipeline designed for speed, quality, and developer happiness.
-          </p>
-        </motion.div>
-
-        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
-          {steps.map((s, i) => (
-            <motion.div
-              key={s.step}
-              initial={{ opacity: 0, y: 30 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-80px' }}
-              transition={{ delay: i * 0.12, duration: 0.5 }}
-            >
-              <SpotlightCard className="h-full rounded-2xl">
-                <div className="glass rounded-2xl p-6 h-full flex flex-col gradient-border">
-                  <div className="inline-flex h-12 w-12 rounded-2xl bg-gradient-to-br from-indigo-500/20 to-fuchsia-500/20 border border-white/10 items-center justify-center font-display text-lg font-bold text-indigo-300">
-                    {s.step}
-                  </div>
-                  <h3 className="mt-5 font-display text-lg font-semibold">{s.title}</h3>
-                  <p className="mt-3 text-sm text-muted-foreground leading-relaxed flex-1">{s.desc}</p>
-                  {i < steps.length - 1 && (
-                    <div className="mt-4 hidden lg:block">
-                      <svg className="w-5 h-5 text-indigo-400/50 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-                      </svg>
-                    </div>
-                  )}
-                </div>
-              </SpotlightCard>
-            </motion.div>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
 // ─── Features ────────────────────────────────────────────────
 
 const features = [
-  { title: 'AI Design Analyzer', desc: 'Automatically extracts layout, typography, colors, spacing, and component boundaries.', icon: 'M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z' },
-  { title: 'React + TypeScript Code Gen', desc: 'Creates production-ready components with TypeScript types and Tailwind CSS.', icon: 'M17.25 6.75L22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3l-4.5 16.5' },
-  { title: 'Figma Integration', desc: 'Connect your Figma files directly via URL. Import designs with one click.', icon: 'M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5' },
-  { title: 'AI Chat Editing', desc: 'Refine code with natural language — adjust styles, add features, fix issues.', icon: 'M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z' },
-  { title: 'Optimization Engine', desc: 'Automatically improves readability, structure, accessibility, and performance.', icon: 'M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z' },
+  { title: 'Figma structure parser', desc: 'Inspect imported file data, including frames, components, images, colors, and typography.', icon: 'M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z' },
+  { title: 'Code generation', desc: 'Generate a starting implementation from selected frames in React, Next.js, or HTML.', icon: 'M17.25 6.75L22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3l-4.5 16.5' },
+  { title: 'Figma file import', desc: 'Connect a personal access token and import a file by its Figma URL or key.', icon: 'M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5' },
+  { title: 'Code refinement', desc: 'Use refinement prompts and optimization options on generated project files.', icon: 'M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z' },
+  { title: 'Code optimization', desc: 'Apply focused refinements for structure, accessibility, responsiveness, Tailwind, or naming.', icon: 'M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z' },
   { title: 'Version History', desc: 'Every generation is saved. Compare, restore, or export previous versions.', icon: 'M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z' },
   { title: 'Export Options', desc: 'Download as ZIP or TAR. Copy individual files. Integrate into your existing workflow.', icon: 'M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3' },
   { title: 'Streaming Generation', desc: 'Watch code being generated in real-time with live progress updates and logs.', icon: 'M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z' },
@@ -218,7 +160,7 @@ function FeaturesSection() {
             Everything you need to ship faster
           </h2>
           <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
-            A complete AI-powered design-to-code pipeline.
+          The pieces currently available in the product workspace.
           </p>
         </motion.div>
 
@@ -250,54 +192,35 @@ function FeaturesSection() {
   )
 }
 
-// ─── Tech Stack ──────────────────────────────────────────────
+// ─── Product workflow ───────────────────────────────────────
 
-const techStack = [
-  { category: 'Frontend', items: ['React 18', 'TypeScript', 'Tailwind CSS', 'Framer Motion', 'Vite'] },
-  { category: 'Backend', items: ['FastAPI (Python)', 'MongoDB', 'JWT Auth', 'REST API', 'SSE Streaming'] },
-  { category: 'AI & ML', items: ['Google Gemini', 'Babel Transpiler', 'Prompt Engineering', 'Code Analysis', 'Design Parsing'] },
-  { category: 'DevOps', items: ['Docker', 'CI/CD Pipeline', 'Cloud Hosting', 'CORS Security', 'Health Monitoring'] },
+const projectFlow = [
+  { step: '01', title: 'Connect a source', detail: 'Add a Figma personal access token, then import a file from its URL or file key.' },
+  { step: '02', title: 'Inspect the design', detail: 'Review the imported file’s frames, components, images, colors, and typography.' },
+  { step: '03', title: 'Generate a first pass', detail: 'Choose a frame and create a React, Next.js, or HTML implementation.' },
+  { step: '04', title: 'Refine and export', detail: 'Review generated files, apply code refinements, and export a ZIP or TAR archive.' },
 ]
 
-function TechStackSection() {
+function ProductWorkflowSection() {
   return (
     <section className="relative py-24 sm:py-32 bg-white/[0.02] border-y border-white/5">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <motion.div {...fadeUp} className="text-center mb-16">
-          <Badge variant="gradient" className="mb-4">Technology</Badge>
-          <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
-            Built with modern tools
-          </h2>
-          <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
-            Carefully chosen for performance, scalability, and developer experience.
+        <motion.div {...fadeUp} className="grid lg:grid-cols-[.75fr_1.25fr] gap-10 lg:gap-16 items-end mb-12">
+          <div>
+            <Badge variant="gradient" className="mb-4">The product today</Badge>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">A real handoff,<br/>step by step.</h2>
+          </div>
+          <p className="text-muted-foreground leading-relaxed max-w-xl">
+            Designify is a working project, not a promise of one-click perfection. The flow starts with a Figma source and gives you tools to inspect, generate, refine, and take the output with you.
           </p>
         </motion.div>
-
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {techStack.map((group, i) => (
-            <motion.div
-              key={group.category}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-60px' }}
-              transition={{ delay: i * 0.1 }}
-            >
-              <SpotlightCard className="h-full rounded-2xl">
-                <div className="glass rounded-2xl p-6 h-full">
-                  <h3 className="font-display font-semibold text-sm text-indigo-300 uppercase tracking-wider mb-4">
-                    {group.category}
-                  </h3>
-                  <ul className="space-y-2">
-                    {group.items.map((item) => (
-                      <li key={item} className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <span className="h-1.5 w-1.5 rounded-full bg-indigo-500/60 flex-shrink-0" />
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </SpotlightCard>
-            </motion.div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-0 border-y border-border/70">
+          {projectFlow.map((item, index) => (
+            <motion.article key={item.step} initial={{ opacity: 0, y: 14 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-50px' }} transition={{ delay: index * .06 }} className="py-6 px-5 first:pl-0 border-b sm:border-b-0 sm:border-r last:border-0 border-border/70">
+              <span className="font-mono text-xs text-primary">{item.step} / 04</span>
+              <h3 className="mt-5 font-display font-semibold text-base">{item.title}</h3>
+              <p className="mt-2 text-sm text-muted-foreground leading-relaxed">{item.detail}</p>
+            </motion.article>
           ))}
         </div>
       </div>
@@ -309,20 +232,18 @@ function TechStackSection() {
 
 function BenefitsSection() {
   const developerBenefits = [
-    'Save hours of manual markup and styling',
-    'Get consistent, component-driven architecture',
-    'TypeScript-first — full type safety out of the box',
-    'Tailwind CSS — utility-first, responsive by default',
-    'Iterate faster with AI chat editing',
-    'Export directly into your existing codebase',
+    'Generate a first implementation from selected Figma frames',
+    'Choose a supported output format and code options',
+    'Review and refine files in the code workspace',
+    'Compare saved generations for a project',
+    'Export generated files as an archive',
   ]
   const designerBenefits = [
-    'See your designs come to life as real code',
-    'Bridge the gap between design and engineering',
-    'Maintain design consistency across components',
-    'Collaborate more effectively with developers',
-    'Export design tokens (colors, typography) automatically',
-    'Reduce back-and-forth on implementation details',
+    'Import a source file without changing the original Figma design',
+    'Browse parsed frames and component information',
+    'Inspect extracted colors and typography styles',
+    'Share a concrete generated version with an engineer',
+    'Keep imported files and generated output in one workspace',
   ]
 
   return (
@@ -334,7 +255,7 @@ function BenefitsSection() {
             Built for developers &amp; designers
           </h2>
           <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
-            Whether you write code or create designs, Designify AI fits into your workflow.
+            Useful steps from the actual workspace, with the source design and generated files kept visible.
           </p>
         </motion.div>
 
@@ -485,74 +406,6 @@ function DeveloperSection() {
   )
 }
 
-// ─── Roadmap ────────────────────────────────────────────────
-
-const roadmap = [
-  { phase: 'Q1 2025', title: 'Foundation', items: ['Initial release with basic design-to-code', 'Figma URL import', 'React + Tailwind output'], status: 'completed' },
-  { phase: 'Q2 2025', title: 'Enhancement', items: ['AI chat editing', 'Version history', 'Streaming generation', 'Export options'], status: 'completed' },
-  { phase: 'Q3 2025', title: 'Expansion', items: ['Next.js framework support', 'Custom component libraries', 'Team collaboration', 'API public access'], status: 'current' },
-  { phase: 'Q4 2025', title: 'Scale', items: ['Enterprise SSO', 'Custom AI model fine-tuning', 'Design system integration', 'VS Code extension'], status: 'upcoming' },
-]
-
-function RoadmapSection() {
-  return (
-    <section className="relative py-24 sm:py-32">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <motion.div {...fadeUp} className="text-center mb-16">
-          <Badge variant="gradient" className="mb-4">Roadmap</Badge>
-          <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight">
-            What&apos;s coming next
-          </h2>
-          <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
-            We&apos;re just getting started. Here&apos;s what we&apos;re building.
-          </p>
-        </motion.div>
-
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
-          {roadmap.map((phase, i) => (
-            <motion.div
-              key={phase.phase}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-60px' }}
-              transition={{ delay: i * 0.1 }}
-            >
-              <SpotlightCard className="h-full rounded-2xl">
-                <div className="glass rounded-2xl p-6 h-full flex flex-col">
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className={cn(
-                      'inline-flex h-2 w-2 rounded-full',
-                      phase.status === 'completed' ? 'bg-emerald-400' :
-                      phase.status === 'current' ? 'bg-indigo-400 animate-pulse' : 'bg-muted-foreground/30'
-                    )} />
-                    <span className={cn(
-                      'text-[10px] font-medium uppercase tracking-wider',
-                      phase.status === 'completed' ? 'text-emerald-400' :
-                      phase.status === 'current' ? 'text-indigo-400' : 'text-muted-foreground/50'
-                    )}>
-                      {phase.status === 'completed' ? 'Done' : phase.status === 'current' ? 'In Progress' : 'Planned'}
-                    </span>
-                  </div>
-                  <span className="text-[10px] text-muted-foreground font-mono">{phase.phase}</span>
-                  <h3 className="mt-1 font-display font-semibold text-base">{phase.title}</h3>
-                  <ul className="mt-3 space-y-1.5 flex-1">
-                    {phase.items.map((item) => (
-                      <li key={item} className="flex items-start gap-2 text-xs text-muted-foreground">
-                        <span className="h-1 w-1 rounded-full bg-indigo-500/60 mt-1.5 shrink-0" />
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </SpotlightCard>
-            </motion.div>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
 function cn(...classes: (string | boolean | undefined | null)[]): string {
   return classes.filter(Boolean).join(' ')
 }
@@ -560,12 +413,12 @@ function cn(...classes: (string | boolean | undefined | null)[]): string {
 // ─── FAQs ──────────────────────────────────────────────────
 
 const faqs = [
-  { q: 'What file formats does Designify AI support?', a: 'We support PNG, JPG, WebP image uploads, Figma file URLs, and direct Figma account integration. We\'re working on adding support for Sketch and Adobe XD files.' },
-  { q: 'What frameworks does it generate code for?', a: 'Currently, we generate React 18 components with TypeScript and Tailwind CSS. Next.js support is in development and coming soon.' },
-  { q: 'How accurate is the code generation?', a: 'The AI accurately captures layout structure, typography, colors, and spacing. Generated code is production-ready and follows modern best practices. Complex interactions may require manual adjustments.' },
-  { q: 'Can I edit the generated code?', a: 'Absolutely! You can edit code directly, use AI chat to make changes with natural language, and iterate as many times as needed.' },
-  { q: 'Is my design data secure?', a: 'Yes. All uploaded designs and generated code are encrypted in transit and at rest. We do not share or use your designs for training purposes without explicit consent.' },
-  { q: 'Do I need coding experience to use this?', a: 'Designify AI is designed for both developers and designers. Developers can use the generated code directly, while designers can use it as a starting point or learning resource.' },
+  { q: 'How do I import a design?', a: 'Connect a Figma personal access token in your workspace, paste a Figma file URL or key, and choose Import. The imported file appears in your project list.' },
+  { q: 'What can I generate?', a: 'The generation API supports React, Next.js, and HTML. TypeScript and Tailwind options are also part of the generation settings.' },
+  { q: 'Is generated code ready to ship without review?', a: 'Treat it as a first pass. Review the generated files, check interactions and accessibility, and adapt the result to your application before shipping.' },
+  { q: 'Can I refine generated code?', a: 'Yes. The code workspace supports refinement prompts and optimization options. Saved generations can be opened from project history.' },
+  { q: 'Where is my Figma token used?', a: 'The token is sent to the backend when you connect Figma and is used to access the files you request. Do not share the token in chat or support messages.' },
+  { q: 'Can I reset my password in the app?', a: 'Password reset is not currently available in the app. Contact the team from the contact page if you need account help.' },
 ]
 
 function FAQSection() {
@@ -632,124 +485,6 @@ function FAQSection() {
   )
 }
 
-// ─── Testimonials ────────────────────────────────────────────
-
-const testimonials = [
-  {
-    name: 'Dr. Sri Ram',
-    initials: 'SR',
-    avatarGradient: 'from-amber-500 to-orange-600',
-    role: 'Head of Training & Placement (T&P)',
-    company: 'Vellore Institute of Technology (VIT)',
-    badge: 'Campus Placements & Academics',
-    verified: 'Verified Placement HOD',
-    metric: '120+ Student Portfolios Accelerated',
-    text: 'During campus placement drives and national hackathons, our engineering students always had great Figma UI designs but struggled to convert them into production-ready web applications before technical evaluations. We introduced Designify AI in our campus innovation lab, and the results were exceptional: students turned complex Figma prototypes into clean React 19 codebases with strict TypeScript in under an hour. Tech interviewers from top product companies specifically noted the code quality and semantic architecture during portfolio reviews.',
-  },
-  {
-    name: 'Kartik Mehta',
-    initials: 'KM',
-    avatarGradient: 'from-cyan-500 to-blue-600',
-    role: 'Senior AI Engineer & GenAI Architect',
-    company: 'NeuralMesh AI Labs',
-    badge: 'Multimodal Vision & GenAI',
-    verified: 'Verified AI Specialist',
-    metric: 'Sub-340ms AST Decomposition',
-    text: 'Most generative AI code tools produce hallucinated CSS and horrific absolute-positioned "div soup" because standard LLMs lack spatial geometric reasoning. What Namandip engineered with Gemini 2.5 Flash multimodal AST parsing is genuinely impressive: it cross-references visual bounding boxes with Figma\'s vector tree to resolve true flexbox layouts, CSS grids, and design tokens without prompt drift. It is one of the few generative AI tools that actually understands design intent.',
-  },
-  {
-    name: 'Siddharth Menon',
-    initials: 'SM',
-    avatarGradient: 'from-indigo-500 to-purple-600',
-    role: 'Staff Frontend & Full-Stack Engineer',
-    company: 'FinTech Cloud Infrastructure',
-    badge: 'Production Engineering',
-    verified: 'Verified Staff Engineer',
-    metric: '60% Sprint Slicing Time Saved',
-    text: 'Historically, our frontend sprints were bottlenecked by 2 to 3 days of tedious Figma-to-code slicing, extracting tokens, and writing boilerplate interfaces. Designify AI produces JSX that looks like an experienced senior engineer wrote it—clean typed prop interfaces, semantic HTML5, zero CSS collisions, and pure Tailwind classes. We dropped the synthesized components straight into our Vite repository with zero refactoring needed.',
-  },
-]
-
-function TestimonialsSection() {
-  return (
-    <section className="relative py-24 sm:py-32">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <motion.div {...fadeUp} className="text-center mb-16">
-          <Badge variant="gradient" className="mb-4">Real Industry &amp; Campus Impact</Badge>
-          <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight">
-            Loved by developers &amp; designers
-          </h2>
-          <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
-            Real feedback from engineering placement mentors, AI practitioners, and full-stack software engineers.
-          </p>
-        </motion.div>
-
-        <div className="grid md:grid-cols-3 gap-6 lg:gap-8">
-          {testimonials.map((t, i) => (
-            <motion.div
-              key={t.name}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-60px' }}
-              transition={{ delay: i * 0.1 }}
-            >
-              <SpotlightCard className="h-full rounded-2xl">
-                <div className="glass rounded-2xl p-6 sm:p-7 h-full flex flex-col justify-between border border-white/10 hover:border-indigo-500/30 transition-all">
-                  <div>
-                    {/* Header: Stars + Verified Badge */}
-                    <div className="flex items-center justify-between gap-2 mb-4">
-                      <div className="flex gap-1">
-                        {[...Array(5)].map((_, j) => (
-                          <svg key={j} className="h-4 w-4 text-amber-400" fill="currentColor" viewBox="0 0 20 20">
-                            <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                          </svg>
-                        ))}
-                      </div>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 whitespace-nowrap">
-                        <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                        </svg>
-                        {t.verified}
-                      </span>
-                    </div>
-
-                    {/* Testimonial Quote */}
-                    <p className="text-sm text-slate-300 leading-relaxed italic mb-6">
-                      &ldquo;{t.text}&rdquo;
-                    </p>
-                  </div>
-
-                  <div>
-                    {/* Author Info */}
-                    <div className="pt-4 border-t border-white/10 flex items-center gap-3">
-                      <div className={`h-11 w-11 rounded-xl bg-gradient-to-br ${t.avatarGradient} flex items-center justify-center font-bold text-white text-sm shadow-md shrink-0`}>
-                        {t.initials}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-foreground truncate">{t.name}</p>
-                        <p className="text-xs text-cyan-300 font-medium truncate">{t.role}</p>
-                        <p className="text-[11px] text-muted-foreground truncate">{t.company}</p>
-                      </div>
-                    </div>
-
-                    {/* Metric / Category Chip */}
-                    <div className="mt-3 pt-2.5 border-t border-white/5 flex items-center justify-between text-[10px] font-mono">
-                      <span className="text-slate-400 truncate">{t.badge}</span>
-                      <span className="text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 shrink-0 ml-2">
-                        {t.metric}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </SpotlightCard>
-            </motion.div>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
 // ─── Final CTA ──────────────────────────────────────────────
 
 function CTASection() {
@@ -776,7 +511,7 @@ function CTASection() {
                   <span className="text-gradient">Designify AI</span>
                 </h2>
                 <p className="mt-4 text-lg text-muted-foreground max-w-2xl mx-auto">
-                  Upload your first design and get production-ready code in seconds. No credit card required.
+                  Connect a Figma file, inspect the parsed design, and create your first code version.
                 </p>
                 <div className="mt-8 flex flex-col sm:flex-row gap-4 justify-center">
                   <MagneticButton>
@@ -809,14 +544,11 @@ export default function AboutPage() {
     <PageTransition>
       <HeroSection />
       <StorySection />
-      <HowItWorksSection />
       <FeaturesSection />
-      <TechStackSection />
+      <ProductWorkflowSection />
       <BenefitsSection />
       <DeveloperSection />
-      <RoadmapSection />
       <FAQSection />
-      <TestimonialsSection />
       <CTASection />
     </PageTransition>
   )

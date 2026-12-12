@@ -1,682 +1,573 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { ErrorBoundary } from './ErrorBoundary'
-import { synthesizeJsxToHtml, buildSandboxedHtml, FileEntry } from './componentSynthesizer'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import {
+  Code2, Copy, Download, Files, Maximize2, Minimize2, Monitor, PanelLeftClose,
+  PanelLeftOpen, Play, Plus, RefreshCw, Save, Search, Smartphone, Tablet,
+  Trash2, X, Redo2, Ruler, Undo2, Image as ImageIcon, Palette,
+} from 'lucide-react'
+import { getFileLanguage, saveBlobAsFile } from '../../api/codeGeneration'
+import type { FileEntry } from './componentSynthesizer'
+import type { ColorDetail, FigmaLayerNode, ImageDetail, TypographyDetail } from '../../api/figma'
+const SandpackPanel = lazy(() => import('./SandpackPanel'))
+
+const MonacoEditor = lazy(() => import('@monaco-editor/react'))
+
+type WorkspaceView = 'split' | 'preview' | 'code' | 'design' | 'compare'
+type Layer = { id: string; name: string; type: string; children_count?: number; children?: Layer[]; width?: number | null; height?: number | null; truncated?: boolean }
 
 interface Props {
   files: FileEntry[]
+  projectVersionId?: string
+  onFilesChange: (files: FileEntry[]) => void
+  onSave?: (files: FileEntry[]) => void
+  saving?: boolean
+  onAskAI?: (prompt: string, filePath?: string, problems?: string[]) => void
+  aiProposal?: FileEntry[] | null
+  onAcceptAI?: () => void
+  onRejectAI?: () => void
+  onUndoAI?: () => void
+  aiUndoAvailable?: boolean
   onRefresh?: () => void
   refreshing?: boolean
+  frames?: Layer[]
+  components?: Layer[]
+  layerTree?: FigmaLayerNode[]
+  assets?: ImageDetail[]
+  colorTokens?: ColorDetail[]
+  typographyTokens?: TypographyDetail[]
+  renderedAssets?: Record<string, string>
+  selectedFrameId?: string | null
+  originalFrameUrl?: string | null
+  onSelectFrame?: (id: string) => void
+  onRenderAsset?: (id: string) => void
 }
 
-function escHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '<').replace(/>/g, '>')
+const panelButton = 'inline-flex items-center gap-1.5 rounded-md border border-white/10 px-2.5 py-1.5 text-xs text-slate-300 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-50'
+const activeButton = 'bg-[#4b5542] text-white border-[#77846a]'
+
+function pathLanguage(path: string) {
+  const language = getFileLanguage(path)
+  return language === 'tsx' ? 'typescript' : language
 }
 
-export const CodePreview: React.FC<Props> = ({ files, onRefresh, refreshing }) => {
-  const [showFilePanel, setShowFilePanel] = useState(true)
-  const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [viewMode, setViewMode] = useState<'code' | 'preview' | 'split'>('split')
-  const [sandboxMode, setSandboxMode] = useState<'interactive' | 'iframe'>('interactive')
-  const [deviceViewport, setDeviceViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop')
-  const [copied, setCopied] = useState(false)
-  const [sandboxScale, setSandboxScale] = useState<number>(1)
-  const codeViewerRef = useRef<HTMLPreElement>(null)
+function lineDiff(before: string, after: string) {
+  const oldLines = before.split('\n')
+  const newLines = after.split('\n')
+  let prefix = 0
+  while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix += 1
+  let suffix = 0
+  while (suffix < oldLines.length - prefix && suffix < newLines.length - prefix
+    && oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]) suffix += 1
+  return {
+    removed: oldLines.slice(prefix, oldLines.length - suffix),
+    added: newLines.slice(prefix, newLines.length - suffix),
+  }
+}
 
-  // Interactive Live Component states for high-fidelity demos
-  const [analyticsRange, setAnalyticsRange] = useState<'7D' | '30D' | '90D'>('30D')
-  const [pricingCycle, setPricingCycle] = useState<'monthly' | 'annual'>('annual')
-  const [authTab, setAuthTab] = useState<'signin' | 'signup'>('signin')
-  const [authEmail, setAuthEmail] = useState('developer@desinify.ai')
-  const [authPassword, setAuthPassword] = useState('••••••••••••')
-  const [showPassword, setShowPassword] = useState(false)
-  const [authSubmitting, setAuthSubmitting] = useState(false)
-  const [claimedLicense, setClaimedLicense] = useState(false)
+export function CodePreview({
+  files, projectVersionId, onFilesChange, onSave, saving = false, onAskAI, onRefresh,
+  aiProposal, onAcceptAI, onRejectAI, onUndoAI, aiUndoAvailable = false, refreshing = false, frames = [], components = [], layerTree = [], assets = [], colorTokens = [], typographyTokens = [], renderedAssets = {}, selectedFrameId, originalFrameUrl,
+  onSelectFrame, onRenderAsset,
+}: Props) {
+  const [view, setView] = useState<WorkspaceView>(() => {
+    const stored = localStorage.getItem('desinify:workspace:view')
+    return ['split', 'preview', 'code', 'design', 'compare'].includes(stored ?? '') ? stored as WorkspaceView : 'split'
+  })
+  const [sideTab, setSideTab] = useState<'files' | 'layers' | 'assets'>('files')
+  const [showExplorer, setShowExplorer] = useState(() => localStorage.getItem('desinify:workspace:explorer') !== 'closed')
+  const [explorerWidth, setExplorerWidth] = useState(() => Number(localStorage.getItem('desinify:workspace:explorerWidth')) || 254)
+  const [search, setSearch] = useState('')
+  const [selectedPath, setSelectedPath] = useState<string | null>(null)
+  const [openPaths, setOpenPaths] = useState<string[]>([])
+  const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile' | 'custom'>(() => (localStorage.getItem('desinify:workspace:viewport') as 'desktop' | 'tablet' | 'mobile' | 'custom') || 'desktop')
+  const [customWidth, setCustomWidth] = useState(() => Number(localStorage.getItem('desinify:workspace:customWidth')) || 1024)
+  const [customHeight, setCustomHeight] = useState(() => Number(localStorage.getItem('desinify:workspace:customHeight')) || 768)
+  const [zoom, setZoom] = useState(100)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [showPalette, setShowPalette] = useState(false)
+  const [paletteQuery, setPaletteQuery] = useState('')
+  const [showConsole, setShowConsole] = useState(false)
+  const [outputTab, setOutputTab] = useState<'output' | 'problems'>('output')
+  const [problemMessages, setProblemMessages] = useState<string[]>([])
+  const [outputHeight, setOutputHeight] = useState(() => Number(localStorage.getItem('desinify:workspace:outputHeight')) || 176)
+  const [ask, setAsk] = useState('')
+  const [copyLabel, setCopyLabel] = useState('Copy')
+  const [tree, setTree] = useState<Record<string, boolean>>({})
+  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(selectedFrameId ?? null)
+  const workspaceRef = useRef<HTMLDivElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  const [splitRatio, setSplitRatio] = useState(() => Number(localStorage.getItem('desinify:workspace:splitRatio')) || 54)
+  const savedFilesRef = useRef({ versionId: projectVersionId, contents: new Map(files.map((file) => [file.path, file.content])) })
+  const editorRef = useRef<{ getAction: (name: string) => { run: () => void } | null; trigger: (source: string, action: string, payload: unknown) => void } | null>(null)
 
-  const selectedFile = selectedFilePath ? files.find((f) => f.path === selectedFilePath) : null
+  const selected = files.find((file) => file.path === selectedPath) ?? null
+  const visibleFiles = useMemo(() => {
+    const needle = search.trim().toLowerCase()
+    return needle ? files.filter((file) => file.path.toLowerCase().includes(needle)) : files
+  }, [files, search])
+  const dirty = useMemo(() => {
+    const saved = savedFilesRef.current
+    if (saved.versionId !== projectVersionId) return false
+    return files.length !== saved.contents.size || files.some((file) => saved.contents.get(file.path) !== file.content)
+  }, [files, projectVersionId])
 
   useEffect(() => {
-    if (codeViewerRef.current) codeViewerRef.current.scrollTop = 0
-  }, [selectedFilePath])
-
-  // Select primary file on load
-  useEffect(() => {
-    if (files.length > 0 && !selectedFilePath) {
-      const preferred = files.find(
-        (f) =>
-          f.path.includes('App.tsx') ||
-          f.path.includes('SynthesisTelemetry') ||
-          f.path.includes('AnalyticsCard') ||
-          f.path.includes('Pricing') ||
-          f.path.endsWith('.tsx')
-      )
-      setSelectedFilePath(preferred ? preferred.path : files[0].path)
+    if (projectVersionId !== savedFilesRef.current.versionId) {
+      savedFilesRef.current = { versionId: projectVersionId, contents: new Map(files.map((file) => [file.path, file.content])) }
     }
-  }, [files, selectedFilePath])
+  }, [files, projectVersionId])
 
-  const filteredFiles = useMemo(() => {
-    if (!searchTerm) return files
-    const lower = searchTerm.toLowerCase()
-    return files.filter((f) => f.path.toLowerCase().includes(lower))
-  }, [files, searchTerm])
+  useEffect(() => {
+    if (files.length === 0) {
+      setSelectedPath(null)
+      setOpenPaths([])
+      return
+    }
+    if (!selectedPath || !files.some((file) => file.path === selectedPath)) {
+      const first = files.find((file) => /(^|\/)App\.(tsx|jsx|ts|js)$/.test(file.path)) ?? files[0]
+      setSelectedPath(first.path)
+      setOpenPaths((paths) => paths.includes(first.path) ? paths : [...paths, first.path])
+    }
+    setOpenPaths((paths) => paths.filter((path) => files.some((file) => file.path === path)))
+  }, [files, selectedPath])
 
-  const categorizedFiles = useMemo(() => {
-    const components: FileEntry[] = []
-    const config: FileEntry[] = []
-    const styles: FileEntry[] = []
-    const other: FileEntry[] = []
+  useEffect(() => {
+    localStorage.setItem('desinify:workspace:explorer', showExplorer ? 'open' : 'closed')
+  }, [showExplorer])
 
-    for (const f of filteredFiles) {
-      if (f.path.endsWith('.tsx') || f.path.endsWith('.jsx')) {
-        components.push(f)
-      } else if (f.path.endsWith('.json') || f.path.includes('config')) {
-        config.push(f)
-      } else if (f.path.endsWith('.css') || f.path.endsWith('.scss')) {
-        styles.push(f)
-      } else {
-        other.push(f)
+  useEffect(() => {
+    localStorage.setItem('desinify:workspace:explorerWidth', String(explorerWidth))
+  }, [explorerWidth])
+
+  useEffect(() => {
+    localStorage.setItem('desinify:workspace:splitRatio', String(splitRatio))
+  }, [splitRatio])
+
+  useEffect(() => {
+    localStorage.setItem('desinify:workspace:viewport', viewport)
+    localStorage.setItem('desinify:workspace:customWidth', String(customWidth))
+    localStorage.setItem('desinify:workspace:customHeight', String(customHeight))
+  }, [viewport, customWidth, customHeight])
+
+  useEffect(() => {
+    localStorage.setItem('desinify:workspace:view', view)
+    localStorage.setItem('desinify:workspace:outputHeight', String(outputHeight))
+  }, [view, outputHeight])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (showPalette) { setShowPalette(false); return }
+        if (isFullscreen) setIsFullscreen(false)
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setPaletteQuery('')
+        setShowPalette((open) => !open)
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        event.preventDefault()
+        onRefresh?.()
+      }
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        setSideTab('files')
+        setShowExplorer(true)
+        window.setTimeout(() => document.querySelector<HTMLInputElement>('[data-workspace-search]')?.focus(), 0)
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        onSave?.(files)
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') {
+        event.preventDefault()
+        setShowExplorer((open) => !open)
       }
     }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [files, isFullscreen, onSave, onRefresh, showPalette])
 
-    return { components, config, styles, other }
-  }, [filteredFiles])
+  const updateFile = useCallback((path: string, content: string) => {
+    onFilesChange(files.map((file) => file.path === path ? { ...file, content } : file))
+  }, [files, onFilesChange])
 
-  const handleCopyCode = async () => {
-    if (!selectedFile) return
+  const selectFile = (path: string) => {
+    setSelectedPath(path)
+    setOpenPaths((paths) => paths.includes(path) ? paths : [...paths, path])
+  }
+
+  const copyCurrentFile = async () => {
+    if (!selected) return
     try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable in this browser.')
-      await navigator.clipboard.writeText(selectedFile.content)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 2000)
+      await navigator.clipboard.writeText(selected.content)
+      setCopyLabel('Copied')
+      window.setTimeout(() => setCopyLabel('Copy'), 1400)
     } catch {
-      window.prompt('Copy this file:', selectedFile.content)
+      setCopyLabel('Clipboard unavailable')
+      window.setTimeout(() => setCopyLabel('Copy'), 1800)
     }
   }
 
-  // Syntax highlighter with line numbers
-  const hl = (code: string): string => {
-    let r = escHtml(code)
-    r = r.replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/g, '<span class="text-slate-500 italic">$1</span>')
-    r = r.replace(/('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)/g, '<span class="text-emerald-400">$1</span>')
-    r = r.replace(/\b(\d+\.?\d*)\b/g, '<span class="text-amber-400 font-mono">$1</span>')
-    r = r.replace(/(<\/?)([a-zA-Z][\w.-]*)/g, '$1<span class="text-cyan-400 font-semibold">$2</span>')
-    const kw =
-      'import|export|default|from|const|let|var|function|return|if|else|for|while|class|extends|interface|type|async|await|try|catch|throw|new|this|super|typeof|instanceof|void|null|undefined|true|false'
-    r = r.replace(new RegExp('\\b(' + kw + ')\\b', 'g'), '<span class="text-indigo-400 font-bold">$1</span>')
-    return r
+  const downloadCurrentFile = () => {
+    if (!selected) return
+    saveBlobAsFile(new Blob([selected.content], { type: 'text/plain;charset=utf-8' }), selected.path.split('/').pop() || 'source.txt')
   }
 
-  // Detect which component type is being viewed
-  const detectedComponentType = useMemo(() => {
-    if (!selectedFile) return 'generic'
-    const name = selectedFile.path.toLowerCase()
-    const content = selectedFile.content.toLowerCase()
-    if (
-      name.includes('telemetry') ||
-      name.includes('analytics') ||
-      content.includes('synthesis') ||
-      content.includes('components synthesized') ||
-      content.includes('monthly active revenue') ||
-      content.includes('arr')
-    ) {
-      return 'analytics'
+  const createFile = () => {
+    const path = window.prompt('New file path (for example src/components/Card.tsx)')?.trim()
+    if (!path) return
+    if (path.startsWith('/') || path.split(/[\\/]/).some((part) => !part || part === '.' || part === '..') || files.some((file) => file.path === path)) {
+      window.alert('Enter a unique project-relative path without . or .. segments.')
+      return
     }
-    if (name.includes('pricing') || content.includes('pro tier') || content.includes('license')) {
-      return 'pricing'
+    const next = [...files, { path, content: '' }]
+    onFilesChange(next)
+    selectFile(path)
+  }
+
+  const deleteCurrentFile = () => {
+    if (!selected) return
+    if (!window.confirm(`Delete ${selected.path}? This change will need to be saved.`)) return
+    const next = files.filter((file) => file.path !== selected.path)
+    onFilesChange(next)
+    setOpenPaths((paths) => paths.filter((path) => path !== selected.path))
+    setSelectedPath(next[0]?.path ?? null)
+  }
+
+  const toggleFullscreen = async () => {
+    if (!isFullscreen && workspaceRef.current?.requestFullscreen) {
+      try { await workspaceRef.current.requestFullscreen() } catch { /* keep the workspace usable without fullscreen */ }
+    } else if (document.fullscreenElement) {
+      await document.exitFullscreen()
     }
-    if (name.includes('auth') || name.includes('login') || content.includes('sign in') || content.includes('welcome back')) {
-      return 'auth'
+  }
+
+  useEffect(() => {
+    const onFullscreenChange = () => setIsFullscreen(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', onFullscreenChange)
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange)
+  }, [])
+
+  const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const move = (moveEvent: PointerEvent) => {
+      const width = Math.min(420, Math.max(200, moveEvent.clientX))
+      setExplorerWidth(width)
     }
-    return 'generic'
-  }, [selectedFile])
+    const stop = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', stop)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', stop, { once: true })
+  }
 
-  // Synthesize robust HTML for iframe sandbox
-  const sandboxedHtml = useMemo(() => {
-    if (!selectedFile) return ''
-    if (selectedFile.path.endsWith('.html')) return selectedFile.content
+  const startSplitResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const bounds = mainRef.current?.getBoundingClientRect()
+    if (!bounds) return
+    const move = (moveEvent: PointerEvent) => setSplitRatio(Math.max(32, Math.min(68, ((moveEvent.clientX - bounds.left) / bounds.width) * 100)))
+    const stop = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', stop)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', stop, { once: true })
+  }
 
-    // Synthesize JSX to complete HTML with child resolution and prop interpolation
-    const bodyHtml = synthesizeJsxToHtml(selectedFile.content, files)
-    return buildSandboxedHtml(bodyHtml)
-  }, [selectedFile, files])
+  const startOutputResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const move = (moveEvent: PointerEvent) => setOutputHeight(Math.max(112, Math.min(440, window.innerHeight - moveEvent.clientY)))
+    const stop = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', stop)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', stop, { once: true })
+  }
 
-  const viewportWidthClass = {
-    desktop: 'w-full',
-    tablet: 'w-[768px]',
-    mobile: 'w-[375px]',
-  }[deviceViewport]
+  const renameCurrentFile = () => {
+    if (!selected) return
+    const nextPath = window.prompt('Rename project file', selected.path)?.trim()
+    if (!nextPath || nextPath === selected.path) return
+    if (nextPath.startsWith('/') || nextPath.split(/[\\/]/).some((part) => !part || part === '.' || part === '..') || files.some((file) => file.path === nextPath)) {
+      window.alert('Enter a unique project-relative path without . or .. segments.')
+      return
+    }
+    onFilesChange(files.map((file) => file.path === selected.path ? { ...file, path: nextPath } : file))
+    setSelectedPath(nextPath)
+    setOpenPaths((paths) => paths.map((path) => path === selected.path ? nextPath : path))
+  }
+
+  const folders = useMemo(() => {
+    const result = new Set<string>()
+    for (const file of visibleFiles) {
+      const parts = file.path.split('/')
+      for (let index = 1; index < parts.length; index += 1) result.add(parts.slice(0, index).join('/'))
+    }
+    return [...result].sort((a, b) => a.localeCompare(b))
+  }, [visibleFiles])
+
+  const layerMatches = (node: Layer): boolean => !search.trim()
+    || node.name.toLowerCase().includes(search.toLowerCase())
+    || node.type.toLowerCase().includes(search.toLowerCase())
+    || (node.children ?? []).some(layerMatches)
+
+  const renderLayerNode = (node: Layer, depth = 0): ReactNode => {
+    if (!layerMatches(node)) return null
+    const children = node.children ?? []
+    const isOpen = Boolean(search.trim()) || (tree[node.id] ?? depth < 1)
+    const type = node.type.toUpperCase()
+    const isFrame = type === 'FRAME' || type === 'CANVAS' || type === 'COMPONENT_SET'
+    const isComponent = type === 'COMPONENT' || type === 'INSTANCE'
+    const selectedLayer = selectedLayerId === node.id || selectedFrameId === node.id
+    return (
+      <div key={node.id}>
+        <div className={`flex min-h-7 items-start rounded ${selectedLayer ? 'bg-[#3b4033] text-white' : 'text-[#aaa69b] hover:bg-white/5 hover:text-white'}`}>
+          <button className="w-5 shrink-0 py-1.5 text-center text-[#8d987b]" aria-label={isOpen ? `Collapse ${node.name}` : `Expand ${node.name}`} onClick={() => setTree((current) => ({ ...current, [node.id]: !isOpen }))}>{children.length ? (isOpen ? '▾' : '▸') : ''}</button>
+          <button className="flex min-w-0 flex-1 items-start gap-1.5 py-1.5 pr-1 text-left" style={{ paddingLeft: Math.min(depth, 12) * 9 }} onClick={() => {
+            setSelectedLayerId(node.id)
+            if (isFrame || isComponent) onSelectFrame?.(node.id)
+            if (isComponent) {
+              const normalizedName = node.name.toLowerCase().replace(/[^a-z0-9]/g, '')
+              const target = files.find((file) => file.path.toLowerCase().replace(/[^a-z0-9]/g, '').includes(normalizedName))
+              if (target) selectFile(target.path)
+            }
+          }} title={`${node.type} · ${node.children_count ?? children.length} children${node.width && node.height ? ` · ${Math.round(node.width)}×${Math.round(node.height)}` : ''}`}>
+            <span className={`mt-0.5 w-3 shrink-0 text-center ${isComponent ? 'text-[#d6a582]' : isFrame ? 'text-[#b4d265]' : 'text-[#9b9a91]'}`}>{type === 'TEXT' ? 'T' : isComponent ? '◈' : isFrame ? '▧' : '·'}</span>
+            <span className="min-w-0 flex-1"><span className="block truncate">{node.name}</span>{(node.children_count ?? children.length) > 0 && <span className="block text-[9px] text-[#817d72]">{node.type} · {node.children_count ?? children.length} children</span>}</span>
+          </button>
+        </div>
+        {isOpen && children.filter(layerMatches).map((child) => renderLayerNode(child, depth + 1))}
+        {isOpen && node.truncated && <div className="px-7 py-1 text-[10px] text-[#817d72]">More layers omitted from this large import.</div>}
+      </div>
+    )
+  }
+
+  const language = selected ? pathLanguage(selected.path) : 'typescript'
+  const hasPreviewableProject = files.some((file) => /(^|\/)package\.json$/.test(file.path))
+    || files.some((file) => /(^|\/)index\.html$/.test(file.path))
+    || files.some((file) => /(^|\/)src\/(App|main|index)\.(tsx|jsx|ts|js)$/.test(file.path))
+  const changedProposalFiles = aiProposal?.filter((file) => files.find((current) => current.path === file.path)?.content !== file.content) ?? []
+  const removedProposalFiles = files.filter((file) => !aiProposal?.some((candidate) => candidate.path === file.path))
+  const commands = [
+    { label: 'Split view', action: () => setView('split') },
+    { label: 'Preview only', action: () => setView('preview') },
+    { label: 'Code only', action: () => setView('code') },
+    { label: 'Design view', action: () => setView('design') },
+    { label: 'Compare design', action: () => setView('compare') },
+    { label: 'Toggle Figma explorer', action: () => setShowExplorer((open) => !open) },
+    { label: 'Save project', action: () => onSave?.(files) },
+    { label: 'Generate code', action: () => onRefresh?.() },
+    { label: 'Show build output', action: () => { setOutputTab('output'); setShowConsole(true) } },
+  ].filter((command) => command.label.toLowerCase().includes(paletteQuery.toLowerCase()))
 
   return (
-    <ErrorBoundary>
-      <div className="flex flex-col h-full bg-[#080a12] text-slate-200 overflow-hidden select-none">
-        {/* Top Control Bar */}
-        <div className="flex flex-wrap items-center justify-between px-4 py-2 border-b border-white/10 bg-[#0b0e18] shrink-0 gap-3">
+    <div ref={workspaceRef} className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[#171714] text-[#eeeae0]">
+        <header className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#201f1b] px-3 py-1.5">
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowFilePanel(!showFilePanel)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-colors flex items-center gap-1.5 ${
-                showFilePanel
-                  ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
-                  : 'bg-white/5 text-slate-400 hover:text-white'
-              }`}
-            >
-              <span>{showFilePanel ? '◀ Hide Files' : '▶ Files'}</span>
+            <button className={panelButton} onClick={() => setShowExplorer((open) => !open)} title="Toggle explorer (Ctrl+B)">
+              {showExplorer ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
+              <span>Explorer</span>
             </button>
-            <span className="text-xs font-mono text-slate-400">
-              {files.length} file{files.length !== 1 ? 's' : ''}
-            </span>
-            <span className="px-2 py-0.5 rounded text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              AST Compiled
-            </span>
+            <button className={panelButton} onClick={() => { setPaletteQuery(''); setShowPalette(true) }} title="Open command palette (Ctrl+K)">⌕<span>Command</span></button>
+            <span className="hidden text-xs text-[#aaa69b] sm:inline">{files.length} project files</span>
+            {files.length > 0 && <span className={`text-[11px] ${dirty ? 'text-[#e3b77c]' : 'text-[#b4d265]'}`}>{saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>}
           </div>
-
-          {/* View Mode & Viewport Switcher */}
-          <div className="flex items-center gap-2">
-            {/* View Mode Toggle */}
-            <div className="flex rounded-lg bg-white/5 p-1 border border-white/10">
-              <button
-                onClick={() => setViewMode('code')}
-                className={`px-3 py-1 rounded text-xs font-medium transition-all ${
-                  viewMode === 'code' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Code
-              </button>
-              <button
-                onClick={() => setViewMode('preview')}
-                className={`px-3 py-1 rounded text-xs font-medium transition-all ${
-                  viewMode === 'preview' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Live Preview
-              </button>
-              <button
-                onClick={() => setViewMode('split')}
-                className={`px-3 py-1 rounded text-xs font-medium transition-all ${
-                  viewMode === 'split' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Split
-              </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex rounded-md border border-white/10 p-0.5">
+              {(['split', 'preview', 'code', 'design', 'compare'] as WorkspaceView[]).map((mode) => (
+                <button key={mode} className={`${panelButton} border-0 px-2 py-1 capitalize ${view === mode ? activeButton : ''}`} onClick={() => setView(mode)}>{mode}</button>
+              ))}
             </div>
-
-            {/* Viewport Width (Desktop / Tablet / Mobile) */}
-            {(viewMode === 'preview' || viewMode === 'split') && (
-              <div className="hidden sm:flex rounded-lg bg-white/5 p-1 border border-white/10 text-xs gap-1">
-                <button
-                  onClick={() => setDeviceViewport('desktop')}
-                  title="Desktop View (100%)"
-                  className={`px-2 py-0.5 rounded transition-colors ${
-                    deviceViewport === 'desktop' ? 'bg-white/15 text-white font-semibold' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  🖥️ <span className="hidden md:inline text-[10px] ml-1">Desktop</span>
-                </button>
-                <button
-                  onClick={() => setDeviceViewport('tablet')}
-                  title="Tablet View (768px)"
-                  className={`px-2 py-0.5 rounded transition-colors ${
-                    deviceViewport === 'tablet' ? 'bg-white/15 text-white font-semibold' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  💻 <span className="hidden md:inline text-[10px] ml-1">768px</span>
-                </button>
-                <button
-                  onClick={() => setDeviceViewport('mobile')}
-                  title="Mobile View (375px)"
-                  className={`px-2 py-0.5 rounded transition-colors ${
-                    deviceViewport === 'mobile' ? 'bg-white/15 text-white font-semibold' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  📱 <span className="hidden md:inline text-[10px] ml-1">375px</span>
-                </button>
+            {(view === 'split' || view === 'preview' || view === 'compare') && (
+              <div className="flex items-center gap-1">
+                {([['desktop', Monitor], ['tablet', Tablet], ['mobile', Smartphone], ['custom', Ruler]] as const).map(([mode, Icon]) => (
+                  <button key={mode} aria-label={`${mode} viewport`} title={`${mode} viewport`} className={`${panelButton} px-2 ${viewport === mode ? activeButton : ''}`} onClick={() => setViewport(mode)}><Icon size={14} /></button>
+                ))}
+                {viewport === 'custom' && <div className="flex items-center gap-1 text-[10px]"><input aria-label="Custom viewport width" type="number" min="240" max="3840" value={customWidth} onChange={(event) => setCustomWidth(Math.max(240, Math.min(3840, Number(event.target.value) || 240)))} className="h-7 w-16 rounded border border-white/10 bg-[#201f1b] px-1.5"/><span>×</span><input aria-label="Custom viewport height" type="number" min="320" max="2160" value={customHeight} onChange={(event) => setCustomHeight(Math.max(320, Math.min(2160, Number(event.target.value) || 320)))} className="h-7 w-16 rounded border border-white/10 bg-[#201f1b] px-1.5"/></div>}
+                <select aria-label="Preview zoom" className="h-7 rounded-md border border-white/10 bg-[#201f1b] px-1.5 text-xs" value={zoom} onChange={(event) => setZoom(Number(event.target.value))}>
+                  {[50, 75, 90, 100, 125].map((amount) => <option key={amount} value={amount}>{amount}%</option>)}
+                </select>
               </div>
             )}
-
-            {/* Copy Button */}
-            <button
-              onClick={handleCopyCode}
-              disabled={!selectedFile}
-              className="inline-flex items-center gap-1 px-3 py-1 text-xs rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition-colors text-slate-300"
-            >
-              {copied ? <span className="text-emerald-400 font-medium">✓ Copied</span> : 'Copy File'}
-            </button>
-
-            {/* Refresh */}
-            {onRefresh && (
-              <button
-                onClick={onRefresh}
-                disabled={refreshing}
-                title="Regenerate from frames"
-                className="px-2.5 py-1 text-xs rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 disabled:opacity-50"
-              >
-                <span className={refreshing ? 'animate-spin inline-block' : ''}>⟳</span>
-              </button>
-            )}
+            {onRefresh && <button className={panelButton} onClick={onRefresh} disabled={refreshing} title="Generate again"><RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} /></button>}
+            {selected && <button className={panelButton} onClick={copyCurrentFile} title="Copy current file"><Copy size={14} />{copyLabel}</button>}
+            {selected && <button className={panelButton} onClick={() => editorRef.current?.trigger('toolbar', 'undo', null)} title="Undo edit (Ctrl+Z)"><Undo2 size={14} /></button>}
+            {selected && <button className={panelButton} onClick={() => editorRef.current?.trigger('toolbar', 'redo', null)} title="Redo edit (Ctrl+Y)"><Redo2 size={14} /></button>}
+            {selected && <button className={panelButton} onClick={renameCurrentFile} disabled={saving} title="Rename current file">Rename</button>}
+            {selected && <button className={panelButton} onClick={downloadCurrentFile} title="Download current file"><Download size={14} /></button>}
+            {selected && <button className={panelButton} onClick={deleteCurrentFile} disabled={saving} title="Delete current file"><Trash2 size={14} /></button>}
+            <button className={panelButton} onClick={() => { setOutputTab('output'); setShowConsole((open) => !open) }} title="Toggle build output"><Code2 size={14} />Output</button>
+            <button className={panelButton} onClick={() => { setOutputTab('problems'); setShowConsole(true) }} title="Show editor diagnostics"><Code2 size={14} />Problems {problemMessages.length > 0 && `(${problemMessages.length})`}</button>
+            {aiUndoAvailable && <button className={panelButton} onClick={onUndoAI} title="Undo the accepted AI change">Undo AI change</button>}
+            <button className={`${panelButton} border-[#788567] bg-[#b4d265] text-[#171714] hover:bg-[#c2dd76]`} onClick={() => onSave?.(files)} disabled={saving || files.length === 0} title="Save project (Ctrl+S)"><Save size={14} />Save</button>
+            <button className={panelButton} onClick={toggleFullscreen} title="Toggle fullscreen (Escape)">{isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
           </div>
-        </div>
+        </header>
 
-        {/* Main Split Layout */}
-        <div className="flex flex-1 overflow-hidden">
-          {/* File Panel */}
-          {showFilePanel && (
-            <div className="w-64 border-r border-white/10 bg-[#090c16]/95 flex-shrink-0 flex flex-col">
-              <div className="p-3 border-b border-white/10">
-                <input
-                  type="text"
-                  placeholder="Filter files..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white/5 border border-white/10 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500/50"
-                />
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {showExplorer && (
+            <aside style={{ width: explorerWidth }} className="flex shrink-0 flex-col border-r border-white/10 bg-[#201f1b]">
+              <div className="flex h-10 items-center gap-1 border-b border-white/10 px-2">
+                <button className={`${panelButton} flex-1 justify-center px-1 ${sideTab === 'files' ? activeButton : ''}`} onClick={() => setSideTab('files')}><Files size={12} />Files</button>
+                <button className={`${panelButton} flex-1 justify-center px-1 ${sideTab === 'layers' ? activeButton : ''}`} onClick={() => setSideTab('layers')}><span className="text-[10px]">Layers</span></button>
+                <button className={`${panelButton} flex-1 justify-center px-1 ${sideTab === 'assets' ? activeButton : ''}`} onClick={() => setSideTab('assets')}><ImageIcon size={12}/><span className="text-[10px]">Assets</span></button>
+                {sideTab === 'files' && <button className="rounded p-1.5 text-[#aaa69b] hover:bg-white/10 hover:text-white disabled:opacity-40" title="Create file" onClick={createFile} disabled={saving}><Plus size={14} /></button>}
               </div>
-
-              <div className="flex-1 overflow-y-auto p-2 space-y-3 font-mono text-xs">
-                {/* Components */}
-                {categorizedFiles.components.length > 0 && (
-                  <div>
-                    <div className="px-2 py-1 text-[10px] text-cyan-400 font-semibold uppercase tracking-wider">
-                      Components ({categorizedFiles.components.length})
-                    </div>
-                    {categorizedFiles.components.map((f) => (
-                      <button
-                        key={f.path}
-                        onClick={() => setSelectedFilePath(f.path)}
-                        className={`w-full flex items-center justify-between px-2.5 py-1.5 text-left rounded-md transition-colors ${
-                          selectedFilePath === f.path
-                            ? 'bg-indigo-600/30 text-white border border-indigo-500/40'
-                            : 'text-slate-400 hover:text-white hover:bg-white/5'
-                        }`}
-                      >
-                        <span className="truncate flex-1">{f.path.split('/').pop()}</span>
-                        <span className="text-[10px] text-slate-500 ml-1">TSX</span>
-                      </button>
-                    ))}
+              <label className="relative m-2 block">
+                <Search size={13} className="absolute left-2 top-2 text-[#817d72]" />
+                <input data-workspace-search className="h-8 w-full rounded border border-white/10 bg-[#171714] pl-7 pr-2 text-xs outline-none focus:border-[#82916e]" placeholder={sideTab === 'files' ? 'Search files' : sideTab === 'layers' ? 'Search layers' : 'Search assets and tokens'} value={search} onChange={(event) => setSearch(event.target.value)} />
+              </label>
+              <div className="min-h-0 flex-1 overflow-auto px-1 pb-2 text-xs">
+                {sideTab === 'files' ? (
+                  files.length ? (
+                    <>
+                      {[...folders].map((folder) => {
+                        const depth = folder.split('/').length - 1
+                        const isOpen = tree[folder] ?? true
+                        const parent = folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : ''
+                        if (parent && tree[parent] === false) return null
+                        return <button key={folder} className="flex h-7 w-full items-center gap-1 truncate rounded px-1 text-left text-[#c7c2b6] hover:bg-white/5" style={{ paddingLeft: 6 + depth * 12 }} onClick={() => setTree((current) => ({ ...current, [folder]: !isOpen }))}><span className="text-[#8d987b]">{isOpen ? '▾' : '▸'}</span><span className="truncate">{folder.split('/').pop()}</span></button>
+                      })}
+                      {visibleFiles.map((file) => {
+                        const parent = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : ''
+                        if (parent && folders.some((folder) => parent === folder || parent.startsWith(`${folder}/`)) && parent.split('/').some((_part, index, parts) => tree[parts.slice(0, index + 1).join('/')] === false)) return null
+                        return <button key={file.path} className={`flex h-7 w-full items-center gap-2 truncate rounded px-2 text-left ${file.path === selectedPath ? 'bg-[#3b4033] text-white' : 'text-[#aaa69b] hover:bg-white/5 hover:text-white'}`} style={{ paddingLeft: 14 + Math.max(0, file.path.split('/').length - 1) * 12 }} onClick={() => selectFile(file.path)}><span className="text-[10px] text-[#b4d265]">{file.path.endsWith('.css') ? '◉' : file.path.endsWith('.json') ? '{}' : '◇'}</span><span className="truncate">{file.path.split('/').pop()}</span></button>
+                      })}
+                    </>
+                  ) : <div className="p-3 text-[#aaa69b]">Generate a project to populate its files.</div>
+                ) : sideTab === 'assets' ? (
+                  <div className="space-y-4 p-2">
+                    <section>
+                      <p className="mb-2 flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-[#817d72]"><ImageIcon size={12}/> Images & assets</p>
+                      <div className="space-y-1.5">{assets.filter((asset) => !search || `${asset.name} ${asset.type}`.toLowerCase().includes(search.toLowerCase())).map((asset) => (
+                        <div key={asset.id} className="flex items-center gap-2 rounded border border-white/5 bg-white/[.02] p-1.5">
+                          {renderedAssets[asset.id] ? <img src={renderedAssets[asset.id]} alt={asset.name} className="h-9 w-9 rounded object-cover" /> : <span className="grid h-9 w-9 place-items-center rounded bg-white/5 text-[#817d72]"><ImageIcon size={15}/></span>}
+                          <span className="min-w-0 flex-1"><span className="block truncate text-[11px] text-[#d7d3c9]">{asset.name}</span><span className="block text-[9px] text-[#817d72]">{asset.type}{asset.width && asset.height ? ` · ${Math.round(asset.width)}×${Math.round(asset.height)}` : ''}</span></span>
+                          {asset.imageRef && <button className="rounded px-1.5 py-1 text-[9px] text-[#b4d265] hover:bg-white/10" onClick={() => onRenderAsset?.(asset.id)}>{renderedAssets[asset.id] ? 'Refresh' : 'Render'}</button>}
+                        </div>
+                      ))}{!assets.length && <p className="text-[10px] text-[#817d72]">This Figma import has no image assets.</p>}</div>
+                    </section>
+                    <section>
+                      <p className="mb-2 flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-[#817d72]"><Palette size={12}/> Color tokens</p>
+                      <div className="space-y-1">{colorTokens.filter((token) => !search || `${token.name} ${token.hex}`.toLowerCase().includes(search.toLowerCase())).map((token, index) => <div key={`${token.name}-${token.hex}-${index}`} className="flex items-center gap-2 rounded px-1 py-1 text-[10px] text-[#c7c2b6]"><span className="h-4 w-4 shrink-0 rounded border border-white/15" style={{ backgroundColor: token.hex }} /><span className="min-w-0 flex-1 truncate">{token.name}</span><code className="text-[#817d72]">{token.hex}</code><span className="text-[#817d72]">×{token.usage_count}</span></div>)}{!colorTokens.length && <p className="text-[10px] text-[#817d72]">No color tokens were extracted.</p>}</div>
+                    </section>
+                    <section>
+                      <p className="mb-2 text-[10px] uppercase tracking-wider text-[#817d72]">Typography tokens</p>
+                      <div className="space-y-1">{typographyTokens.filter((token) => !search || `${token.fontFamily} ${token.fontSize} ${token.fontWeight}`.toLowerCase().includes(search.toLowerCase())).map((token, index) => <div key={`${token.fontFamily}-${token.fontSize}-${index}`} className="rounded px-1 py-1 text-[10px] text-[#c7c2b6]"><span className="block truncate">{token.fontFamily || 'Unknown font'} · {token.fontSize ?? '—'} px</span><span className="text-[#817d72]">Weight {token.fontWeight ?? '—'} · used {token.usage_count}×</span></div>)}{!typographyTokens.length && <p className="text-[10px] text-[#817d72]">No typography tokens were extracted.</p>}</div>
+                    </section>
                   </div>
-                )}
-
-                {/* Configurations */}
-                {categorizedFiles.config.length > 0 && (
-                  <div>
-                    <div className="px-2 py-1 text-[10px] text-indigo-400 font-semibold uppercase tracking-wider">
-                      Config & Specs ({categorizedFiles.config.length})
-                    </div>
-                    {categorizedFiles.config.map((f) => (
-                      <button
-                        key={f.path}
-                        onClick={() => setSelectedFilePath(f.path)}
-                        className={`w-full flex items-center justify-between px-2.5 py-1.5 text-left rounded-md transition-colors ${
-                          selectedFilePath === f.path
-                            ? 'bg-indigo-600/30 text-white border border-indigo-500/40'
-                            : 'text-slate-400 hover:text-white hover:bg-white/5'
-                        }`}
-                      >
-                        <span className="truncate flex-1">{f.path.split('/').pop()}</span>
-                        <span className="text-[10px] text-slate-500 ml-1">CONF</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {/* Other Files */}
-                {(categorizedFiles.styles.length > 0 || categorizedFiles.other.length > 0) && (
-                  <div>
-                    <div className="px-2 py-1 text-[10px] text-slate-400 font-semibold uppercase tracking-wider">
-                      Other Assets
-                    </div>
-                    {[...categorizedFiles.styles, ...categorizedFiles.other].map((f) => (
-                      <button
-                        key={f.path}
-                        onClick={() => setSelectedFilePath(f.path)}
-                        className={`w-full flex items-center justify-between px-2.5 py-1.5 text-left rounded-md transition-colors ${
-                          selectedFilePath === f.path
-                            ? 'bg-indigo-600/30 text-white border border-indigo-500/40'
-                            : 'text-slate-400 hover:text-white hover:bg-white/5'
-                        }`}
-                      >
-                        <span className="truncate flex-1">{f.path.split('/').pop()}</span>
-                        <span className="text-[10px] text-slate-500 ml-1">FILE</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Center Stage: Code Viewer or Live Sandbox */}
-          <div className="flex-1 flex overflow-hidden">
-            {/* Code Column */}
-            {(viewMode === 'code' || viewMode === 'split') && (
-              <div className={`${viewMode === 'split' ? 'w-1/2 border-r border-white/10' : 'w-full'} flex flex-col bg-[#070912]`}>
-                {selectedFile ? (
-                  <>
-                    <div className="flex items-center justify-between px-4 py-2 border-b border-white/10 bg-black/40 text-xs font-mono">
-                      <div className="flex items-center gap-2">
-                        <span className="text-cyan-400 font-bold">{selectedFile.path}</span>
-                      </div>
-                      <span className="text-[10px] text-slate-400">
-                        {selectedFile.content.split('\n').length} lines · {(selectedFile.content.length / 1024).toFixed(1)} kB
-                      </span>
-                    </div>
-                    <pre
-                      ref={codeViewerRef}
-                      className="flex-1 overflow-auto p-4 text-xs font-mono leading-relaxed text-slate-300 no-scrollbar select-text"
-                    >
-                      <code
-                        className="block"
-                        dangerouslySetInnerHTML={{ __html: hl(selectedFile.content) }}
-                      />
-                    </pre>
-                  </>
+                ) : layerTree.length ? (
+                  <div className="space-y-0.5 p-1">{layerTree.filter(layerMatches).map((node) => renderLayerNode(node))}</div>
                 ) : (
-                  <div className="flex-1 flex items-center justify-center text-xs text-slate-500">
-                    Select a file to inspect code
+                  <div className="space-y-3 p-1">
+                    {[{ title: 'Pages & frames', items: frames }, { title: 'Components', items: components }].map((group) => (
+                      <section key={group.title}>
+                        <p className="mb-1 px-2 text-[10px] uppercase tracking-wider text-[#817d72]">{group.title}</p>
+                        {group.items.filter((item) => !search || item.name.toLowerCase().includes(search.toLowerCase()) || item.type.toLowerCase().includes(search.toLowerCase())).map((item) => (
+                          <button key={item.id} className={`flex min-h-7 w-full items-start gap-2 rounded px-2 py-1.5 text-left ${selectedFrameId === item.id ? 'bg-[#3b4033] text-white' : 'text-[#aaa69b] hover:bg-white/5 hover:text-white'}`} onClick={() => onSelectFrame?.(item.id)} title={`${item.type} · ${item.children_count ?? 0} children`}><span className="mt-0.5 text-[#b4d265]">{item.type.toLowerCase().includes('text') ? 'T' : item.type.toLowerCase().includes('component') ? '◈' : '▧'}</span><span className="min-w-0"><span className="block truncate">{item.name}</span><span className="block text-[10px] text-[#817d72]">{item.type} · {item.children_count ?? 0} children</span></span></button>
+                        ))}
+                        {!group.items.length && <p className="px-2 py-1 text-[#817d72]">No imported items available.</p>}
+                      </section>
+                    ))}
                   </div>
                 )}
               </div>
+            </aside>
+          )}
+          {showExplorer && <div className="w-1 shrink-0 cursor-col-resize bg-white/5 hover:bg-[#b4d265]" role="separator" aria-label="Resize explorer" onPointerDown={startResize} />}
+
+          <main ref={mainRef} className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+            {(view === 'split' || view === 'preview' || view === 'design' || view === 'compare') && (
+              <section style={view === 'split' ? { width: `${splitRatio}%` } : view === 'compare' ? { width: '50%' } : undefined} className={`flex min-w-0 flex-col overflow-hidden ${view === 'split' || view === 'compare' ? 'shrink-0 border-r border-white/10' : 'w-full'}`}>
+                <div className="flex h-9 shrink-0 items-center justify-between border-b border-white/10 px-3 text-xs">
+                  <span className="text-[#c7c2b6]">{view === 'design' || view === 'compare' ? 'Original Figma design' : 'Live preview'}</span>
+                  <button className="rounded p-1 text-[#aaa69b] hover:bg-white/10 hover:text-white" onClick={() => { setOutputTab('output'); setShowConsole((open) => !open) }} title="Show preview output"><Play size={13} /></button>
+                </div>
+                {view === 'design' || view === 'compare' ? (
+                  <div className={`flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[#141411] p-4 ${view === 'compare' ? 'border-t border-white/10' : ''}`}>
+                    {originalFrameUrl ? <img src={originalFrameUrl} alt={`Original Figma frame ${frames.find((frame) => frame.id === selectedFrameId)?.name ?? ''}`} className="max-h-full max-w-full rounded border border-white/10 object-contain" style={{ zoom: zoom / 100 }} /> : <div className="text-center text-xs text-[#aaa69b]">{selectedFrameId ? <><p className="text-[#d7d3c9]">{frames.find((frame) => frame.id === selectedFrameId)?.name ?? selectedFrameId}</p><p className="mt-2 max-w-xs">Loading the original Figma frame, or the image could not be rendered. Check that the Figma connection is available.</p></> : <p>Select a frame in Figma Layers to inspect its source design.</p>}</div>}
+                  </div>
+                ) : hasPreviewableProject ? (
+                  <Suspense fallback={<div className="grid min-h-0 flex-1 place-items-center text-xs text-[#817d72]">Starting isolated project preview…</div>}><SandpackPanel files={files} viewport={viewport} customWidth={customWidth} customHeight={customHeight} zoom={zoom} showConsole={showConsole && outputTab === 'output'} /></Suspense>
+                ) : (
+                  <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-[#aaa69b]"><Code2 size={24} className="text-[#7f8b6e]" /><p className="text-sm text-[#d7d3c9]">Preview is ready when a project entry file exists</p><p>Generate or add a React entry file such as src/App.tsx to run the isolated preview.</p></div>
+                )}
+              </section>
             )}
 
-            {/* Live Sandbox Column */}
-            {(viewMode === 'preview' || viewMode === 'split') && (
-              <div className={`${viewMode === 'split' ? 'w-1/2' : 'w-full'} flex flex-col bg-[#05060b] relative`}>
-                {/* Sandbox Control Header */}
-                <div className="flex items-center justify-between px-4 py-2 border-b border-white/10 bg-black/40 text-xs font-mono shrink-0">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="text-slate-200 font-semibold">Live Component Sandbox</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-slate-400 font-normal">
-                      {deviceViewport.toUpperCase()}
-                    </span>
-                  </div>
+            {view === 'compare' && <section className="flex min-w-0 flex-col overflow-hidden border-l border-white/10" style={{ width: '50%' }}><div className="flex h-9 shrink-0 items-center justify-between border-b border-white/10 px-3 text-xs"><span className="text-[#c7c2b6]">Generated project preview</span><span className="text-[#817d72]">Sandboxed</span></div>{hasPreviewableProject ? <Suspense fallback={<div className="grid flex-1 place-items-center text-xs text-[#817d72]">Starting isolated preview…</div>}><SandpackPanel files={files} viewport={viewport} customWidth={customWidth} customHeight={customHeight} zoom={zoom} showConsole={showConsole && outputTab === 'output'} /></Suspense> : <div className="grid flex-1 place-items-center p-5 text-center text-xs text-[#aaa69b]">Generate project files to compare the output.</div>}</section>}
 
-                  <div className="flex items-center gap-2">
-                    {/* Sandbox Mode Switcher */}
-                    <div className="flex rounded-md bg-white/5 p-0.5 border border-white/10 text-[10px]">
-                      <button
-                        onClick={() => setSandboxMode('interactive')}
-                        className={`px-2 py-0.5 rounded transition-all ${
-                          sandboxMode === 'interactive'
-                            ? 'bg-indigo-600 text-white font-medium shadow-sm'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        ⚡ Interactive
-                      </button>
-                      <button
-                        onClick={() => setSandboxMode('iframe')}
-                        className={`px-2 py-0.5 rounded transition-all ${
-                          sandboxMode === 'iframe'
-                            ? 'bg-indigo-600 text-white font-medium shadow-sm'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        🌐 Isolated Canvas
-                      </button>
-                    </div>
-
-                    {/* Scale Selector */}
-                    <select
-                      value={sandboxScale}
-                      onChange={(e) => setSandboxScale(parseFloat(e.target.value))}
-                      className="bg-white/5 border border-white/10 rounded px-1.5 py-0.5 text-[10px] text-slate-300 focus:outline-none"
-                    >
-                      <option value="1">100%</option>
-                      <option value="0.85">85%</option>
-                      <option value="0.75">75%</option>
-                      <option value="0.6">60%</option>
-                    </select>
-                  </div>
+            {(view === 'split' || view === 'code') && (
+              <>
+              {view === 'split' && <div className="w-1 shrink-0 cursor-col-resize bg-white/5 hover:bg-[#b4d265]" role="separator" aria-label="Resize preview and code editor" onPointerDown={startSplitResize} />}
+              <section style={view === 'split' ? { width: `${100 - splitRatio}%` } : undefined} className={`flex min-w-0 flex-col overflow-hidden ${view === 'split' ? 'shrink-0' : 'w-full'}`}>
+                <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-white/10 bg-[#201f1b] px-2">
+                  {openPaths.map((path) => <button key={path} className={`flex h-8 shrink-0 items-center gap-2 border-b-2 px-2 text-xs ${path === selectedPath ? 'border-[#b4d265] text-white' : 'border-transparent text-[#aaa69b]'}`} onClick={() => setSelectedPath(path)}><span>{path.split('/').pop()}</span><span aria-label="Close file tab" role="button" className="rounded p-0.5 hover:bg-white/10" onClick={(event) => { event.stopPropagation(); setOpenPaths((current) => current.filter((item) => item !== path)); if (path === selectedPath) setSelectedPath(openPaths.find((item) => item !== path) ?? null) }}><X size={12} /></span></button>)}
+                  {!openPaths.length && <span className="px-2 text-xs text-[#817d72]">No file selected</span>}
                 </div>
-
-                {/* Sandbox Canvas Area */}
-                <div className="flex-1 p-4 overflow-auto flex items-center justify-center bg-radial-gradient from-indigo-950/20 via-transparent to-transparent">
-                  <div
-                    style={{ transform: `scale(${sandboxScale})`, transformOrigin: 'center center' }}
-                    className={`${viewportWidthClass} transition-all duration-300 max-h-[750px] min-h-[480px] rounded-2xl overflow-hidden border border-white/15 shadow-2xl bg-[#070912] flex items-center justify-center relative p-6`}
-                  >
-                    {/* 1. INTERACTIVE REACT SANDBOX MODE */}
-                    {sandboxMode === 'interactive' && detectedComponentType === 'analytics' && (
-                      <div className="w-full max-w-md p-6 rounded-3xl bg-slate-900/90 border border-indigo-500/30 backdrop-blur-2xl shadow-2xl relative overflow-hidden group">
-                        <div className="flex items-center justify-between mb-4">
-                          <div>
-                            <span className="text-[10px] font-mono text-cyan-400/80 uppercase tracking-wider block">
-                              AI Synthesis Throughput
-                            </span>
-                            <h3 className="text-2xl font-bold text-white mt-0.5 font-display flex items-center gap-2">
-                              {analyticsRange === '7D' ? '385' : analyticsRange === '30D' ? '1,420' : '4,850'}{' '}
-                              <span className="text-sm font-normal text-slate-400 font-mono">Components</span>
-                            </h3>
-                          </div>
-                          <span className="px-2.5 py-1 text-xs font-mono font-semibold rounded-full border text-emerald-400 bg-emerald-500/10 border-emerald-500/20 shadow-sm flex items-center gap-1.5">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                            99.4% TSX
-                          </span>
-                        </div>
-
-                        {/* Interactive Range Switcher */}
-                        <div className="flex rounded-xl bg-white/5 p-1 border border-white/10 mb-5">
-                          {(['7D', '30D', '90D'] as const).map((rng) => (
-                            <button
-                              key={rng}
-                              onClick={() => setAnalyticsRange(rng)}
-                              className={`flex-1 py-1 text-[11px] font-mono rounded-lg transition-all ${
-                                analyticsRange === rng
-                                  ? 'bg-indigo-600 text-white font-semibold shadow'
-                                  : 'text-slate-400 hover:text-white'
-                              }`}
-                            >
-                              {rng}
-                            </button>
-                          ))}
-                        </div>
-
-                        {/* Interactive Sparkline Chart Bars */}
-                        <div className="h-20 flex items-end gap-2 pt-2 pb-1">
-                          {[35, 65, 45, 80, 55, 95, 70, 100].map((h, i) => {
-                            const adjustedHeight = analyticsRange === '7D' ? Math.round(h * 0.7) : analyticsRange === '90D' ? Math.min(100, Math.round(h * 1.15)) : h
-                            const dailyAST = analyticsRange === '7D' ? Math.round(h * 0.6) : analyticsRange === '90D' ? Math.round(h * 2.2) : h
-                            return (
-                              <div
-                                key={i}
-                                className="flex-1 bg-indigo-950/60 rounded-t h-full flex items-end overflow-hidden group/bar relative cursor-pointer"
-                              >
-                                <motion.div
-                                  initial={{ height: '0%' }}
-                                  animate={{ height: `${adjustedHeight}%` }}
-                                  transition={{ duration: 0.5, delay: i * 0.04 }}
-                                  className="w-full bg-gradient-to-t from-indigo-600 via-indigo-500 to-cyan-400 rounded-t group-hover/bar:brightness-125 transition-all shadow-[0_0_12px_rgba(34,211,238,0.4)]"
-                                />
-                                <div className="opacity-0 group-hover/bar:opacity-100 transition-opacity absolute -top-7 left-1/2 -translate-x-1/2 bg-black/80 px-1.5 py-0.5 rounded text-[9px] font-mono text-cyan-300 pointer-events-none whitespace-nowrap border border-cyan-500/30">
-                                  {dailyAST} AST/day
-                                </div>
-                              </div>
-                            )
-                          })}
-                        </div>
-
-                        <div className="mt-4 pt-3 border-t border-white/5 flex items-center justify-between text-xs text-slate-400 font-mono">
-                          <span className="flex items-center gap-1.5">
-                            <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-ping" />
-                            AST Speed: ~320ms
-                          </span>
-                          <span className="text-cyan-400 font-semibold flex items-center gap-1">
-                            142 Design Tokens
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {sandboxMode === 'interactive' && detectedComponentType === 'pricing' && (
-                      <div className="w-full max-w-sm p-7 rounded-3xl bg-slate-900/90 border border-cyan-500/40 backdrop-blur-2xl shadow-2xl relative overflow-hidden">
-                        <div className="flex items-center justify-between mb-3">
-                          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-cyan-400">
-                            Pro Developer
-                          </span>
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white bg-indigo-600 shadow">
-                            POPULAR
-                          </span>
-                        </div>
-
-                        {/* Billing Switch */}
-                        <div className="flex items-center justify-between rounded-xl bg-white/5 p-1 border border-white/10 my-4 text-xs font-mono">
-                          <button
-                            onClick={() => setPricingCycle('monthly')}
-                            className={`flex-1 py-1 rounded-lg transition-all ${
-                              pricingCycle === 'monthly' ? 'bg-white/10 text-white font-bold' : 'text-slate-400'
-                            }`}
-                          >
-                            Monthly
-                          </button>
-                          <button
-                            onClick={() => setPricingCycle('annual')}
-                            className={`flex-1 py-1 rounded-lg transition-all flex items-center justify-center gap-1 ${
-                              pricingCycle === 'annual' ? 'bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30' : 'text-slate-400'
-                            }`}
-                          >
-                            <span>Annual</span>
-                            <span className="text-[9px] px-1 py-0.2 rounded bg-cyan-400 text-slate-900 font-extrabold">-20%</span>
-                          </button>
-                        </div>
-
-                        <div className="flex items-baseline gap-1.5 my-4">
-                          <span className="text-4xl font-extrabold text-white font-display">
-                            {pricingCycle === 'annual' ? '$23' : '$29'}
-                          </span>
-                          <span className="text-xs text-slate-400">/ user / month</span>
-                        </div>
-
-                        <ul className="space-y-3 text-xs text-slate-300 mb-6">
-                          <li className="flex items-center gap-2">
-                            <span className="text-cyan-400 font-bold">✓</span> Full React & Tailwind Code Export
-                          </li>
-                          <li className="flex items-center gap-2">
-                            <span className="text-cyan-400 font-bold">✓</span> Direct Figma REST Sync
-                          </li>
-                          <li className="flex items-center gap-2">
-                            <span className="text-cyan-400 font-bold">✓</span> Gemini 2.5 Multi-Modal AST
-                          </li>
-                          <li className="flex items-center gap-2">
-                            <span className="text-cyan-400 font-bold">✓</span> Commercial Production License
-                          </li>
-                        </ul>
-
-                        <button
-                          onClick={() => {
-                            setClaimedLicense(true)
-                            setTimeout(() => setClaimedLicense(false), 2500)
-                          }}
-                          className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 font-semibold text-white text-xs hover:opacity-95 shadow-lg shadow-cyan-500/20 transition-all flex items-center justify-center gap-1.5"
-                        >
-                          {claimedLicense ? (
-                            <span className="text-white font-bold">✓ Workspace Key Issued</span>
-                          ) : (
-                            <span>Claim Workspace License &rarr;</span>
-                          )}
-                        </button>
-                      </div>
-                    )}
-
-                    {sandboxMode === 'interactive' && detectedComponentType === 'auth' && (
-                      <div className="w-full max-w-sm p-7 rounded-3xl bg-slate-900/90 border border-indigo-500/40 backdrop-blur-2xl shadow-2xl relative">
-                        <div className="flex items-center justify-between mb-4">
-                          <div>
-                            <h3 className="text-lg font-bold text-white font-display">
-                              {authTab === 'signin' ? 'Welcome Back' : 'Create Account'}
-                            </h3>
-                            <p className="text-xs text-slate-400">Access your Desinify AI workspace</p>
-                          </div>
-                          <span className="text-xl">🔐</span>
-                        </div>
-
-                        {/* Auth Tabs */}
-                        <div className="flex rounded-xl bg-white/5 p-1 border border-white/10 mb-4 text-xs font-mono">
-                          <button
-                            onClick={() => setAuthTab('signin')}
-                            className={`flex-1 py-1.5 rounded-lg transition-all ${
-                              authTab === 'signin' ? 'bg-indigo-600 text-white font-bold' : 'text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            Sign In
-                          </button>
-                          <button
-                            onClick={() => setAuthTab('signup')}
-                            className={`flex-1 py-1.5 rounded-lg transition-all ${
-                              authTab === 'signup' ? 'bg-indigo-600 text-white font-bold' : 'text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            Register
-                          </button>
-                        </div>
-
-                        <div className="space-y-3 mb-5">
-                          <div>
-                            <label className="text-[11px] font-mono text-slate-400 mb-1 block">Work Email</label>
-                            <input
-                              type="email"
-                              value={authEmail}
-                              onChange={(e) => setAuthEmail(e.target.value)}
-                              className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs focus:outline-none focus:border-indigo-500/50"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="text-[11px] font-mono text-slate-400 mb-1 block">Password</label>
-                            <div className="relative">
-                              <input
-                                type={showPassword ? 'text' : 'password'}
-                                value={authPassword}
-                                onChange={(e) => setAuthPassword(e.target.value)}
-                                className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs focus:outline-none focus:border-indigo-500/50 pr-8"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setShowPassword(!showPassword)}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs"
-                              >
-                                {showPassword ? '👁️' : '🔒'}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-
-                        <button
-                          onClick={() => {
-                            setAuthSubmitting(true)
-                            setTimeout(() => setAuthSubmitting(false), 1200)
-                          }}
-                          disabled={authSubmitting}
-                          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 font-semibold text-white text-xs hover:opacity-95 shadow-lg shadow-indigo-500/20 transition-all flex items-center justify-center gap-1.5"
-                        >
-                          {authSubmitting ? (
-                            <span className="animate-spin inline-block">⟳</span>
-                          ) : authTab === 'signin' ? (
-                            'Sign In to Dashboard'
-                          ) : (
-                            'Create Account & Start'
-                          )}
-                        </button>
-                      </div>
-                    )}
-
-                    {/* 2. UNIVERSAL RESOLVED IFRAME SANDBOX (Default for custom/other components or when selected) */}
-                    {(sandboxMode === 'iframe' || detectedComponentType === 'generic') && (
-                      <iframe
-                        title="Component Preview"
-                        srcDoc={sandboxedHtml}
-                        sandbox="allow-scripts"
-                        className="w-full h-full border-none absolute inset-0"
+                {selected ? (
+                  <div className="min-h-0 flex-1">
+                    <Suspense fallback={<div className="grid h-full place-items-center text-xs text-[#aaa69b]">Loading Monaco editor…</div>}>
+                      <MonacoEditor
+                        height="100%"
+                        path={selected.path}
+                        language={language}
+                        value={selected.content}
+                        theme="vs-dark"
+                        onChange={(value) => updateFile(selected.path, value ?? '')}
+                        onValidate={(markers) => setProblemMessages(markers.map((marker) => `${selected.path}:${marker.startLineNumber} ${marker.message}`))}
+                        onMount={(editor) => { editorRef.current = editor as typeof editorRef.current }}
+                        options={{ automaticLayout: true, readOnly: saving, minimap: { enabled: false }, fontFamily: 'Cascadia Code, Consolas, monospace', fontSize: 13, lineNumbers: 'on', folding: true, bracketPairColorization: { enabled: true }, autoIndent: 'full', formatOnPaste: true, formatOnType: true, scrollBeyondLastLine: false, wordWrap: 'off', tabSize: 2, padding: { top: 10 }, suggestOnTriggerCharacters: true }}
                       />
-                    )}
+                    </Suspense>
                   </div>
-                </div>
-              </div>
+                ) : (
+                  <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-[#aaa69b]"><Code2 size={24} className="text-[#7f8b6e]" /><p className="text-sm text-[#d7d3c9]">No code file selected</p><p>Choose a generated file or use the plus button to create one.</p></div>
+                )}
+                {selected && <div className="flex h-8 shrink-0 items-center justify-between border-t border-white/10 px-3 text-[10px] text-[#817d72]"><span>{language.toUpperCase()} · {selected.path}</span><span>{selected.content.split('\n').length} lines · {selected.content.length} chars</span><button className="hover:text-white" onClick={() => editorRef.current?.getAction('editor.action.formatDocument')?.run()}>Format file</button></div>}
+              </section>
+              </>
             )}
-          </div>
+          </main>
         </div>
-      </div>
-    </ErrorBoundary>
+
+        {showConsole && outputTab === 'problems' && <><div className="h-1 shrink-0 cursor-row-resize bg-white/5 hover:bg-[#b4d265]" role="separator" aria-label="Resize problems panel" onPointerDown={startOutputResize} /><div style={{ height: outputHeight }} className="shrink-0 border-t border-white/10 bg-[#201f1b]"><div className="flex h-8 items-center justify-between border-b border-white/10 px-3 text-xs"><span>Problems {problemMessages.length > 0 && `(${problemMessages.length})`}</span><button className="text-[#aaa69b] hover:text-white" onClick={() => setShowConsole(false)} aria-label="Close output"><X size={14} /></button></div><div className="h-[calc(100%-2rem)] overflow-auto">{problemMessages.length ? <ul className="space-y-1 p-3 text-xs text-[#e3b77c]">{problemMessages.map((message, index) => <li key={`${message}-${index}`}>{message}</li>)}</ul> : <p className="p-3 text-xs text-[#aaa69b]">No editor diagnostics.</p>}</div></div></>}
+
+        {aiProposal && (
+          <section className="max-h-48 shrink-0 overflow-auto border-t border-[#7f8b6e] bg-[#24251f] px-3 py-2">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-medium text-[#d7d3c9]">AI proposal ready for review</p>
+                <p className="text-[11px] text-[#aaa69b]">{changedProposalFiles.length} changed or added, {removedProposalFiles.length} removed. Your working copy has not been replaced.</p>
+              </div>
+              <div className="flex gap-2">
+                <button className={panelButton} onClick={onRejectAI} disabled={saving}>Reject</button>
+                <button className={`${panelButton} border-[#77846a] bg-[#b4d265] text-[#171714]`} onClick={onAcceptAI} disabled={saving}>Accept changes</button>
+              </div>
+            </div>
+            <div className="mt-2 max-h-28 overflow-auto font-mono text-[10px]">
+              {changedProposalFiles.slice(0, 6).map((file) => {
+                const oldFile = files.find((current) => current.path === file.path)
+                const diff = lineDiff(oldFile?.content ?? '', file.content)
+                return (
+                  <div key={file.path} className="mb-2">
+                    <div className="mb-0.5 text-[#b4d265]">{file.path}</div>
+                    {diff.removed.slice(0, 3).map((line, index) => <div key={`old-${index}`} className="truncate bg-[#7b3530]/20 px-1 text-[#e7a39b]">− {line || ' '}</div>)}
+                    {diff.added.slice(0, 3).map((line, index) => <div key={`new-${index}`} className="truncate bg-[#47563b]/25 px-1 text-[#c4d99f]">+ {line || ' '}</div>)}
+                  </div>
+                )
+              })}
+              {removedProposalFiles.map((file) => <div key={file.path} className="mb-1 text-[#e7a39b]">− Removed file: {file.path}</div>)}
+            </div>
+          </section>
+        )}
+
+        {showPalette && <div className="absolute inset-0 z-50 flex items-start justify-center bg-black/55 px-4 pt-[12vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowPalette(false) }}><div className="w-full max-w-lg overflow-hidden rounded-lg border border-white/15 bg-[#201f1b] shadow-2xl"><input autoFocus value={paletteQuery} onChange={(event) => setPaletteQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setShowPalette(false); if (event.key === 'Enter' && commands[0]) { commands[0].action(); setShowPalette(false) } }} className="h-11 w-full border-b border-white/10 bg-transparent px-4 text-sm outline-none placeholder:text-[#817d72]" placeholder="Type a workspace command…" />{commands.length ? <div className="max-h-72 overflow-auto p-1">{commands.map((command) => <button key={command.label} className="block w-full rounded px-3 py-2 text-left text-xs text-[#c7c2b6] hover:bg-white/10 hover:text-white" onClick={() => { command.action(); setShowPalette(false) }}>{command.label}</button>)}</div> : <p className="p-4 text-xs text-[#aaa69b]">No matching commands.</p>}</div></div>}
+
+        {onAskAI && <form className="flex h-11 shrink-0 items-center gap-2 border-t border-white/10 bg-[#201f1b] px-3" onSubmit={(event) => { event.preventDefault(); if (ask.trim()) { onAskAI(ask.trim(), selectedPath ?? undefined, problemMessages); setAsk('') } }}><span className="text-[#b4d265]">✦</span><input value={ask} onChange={(event) => setAsk(event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[#817d72]" placeholder="Ask Desinify AI to improve this project…" /><button className="rounded-md bg-[#b4d265] px-3 py-1.5 text-xs font-medium text-[#171714] disabled:opacity-40" disabled={!ask.trim()}>Send</button></form>}
+    </div>
   )
 }

@@ -7,9 +7,10 @@ type Props = {
   frames: FrameDetail[]
   onSelectFrame?: (frame: FrameDetail) => void
   selectedFrameId?: string | null
+  selectedFrameIds?: string[]
 }
 
-export function FigmaFrameViewer({ frames, onSelectFrame, selectedFrameId }: Props) {
+export function FigmaFrameViewer({ frames, onSelectFrame, selectedFrameId, selectedFrameIds = [] }: Props) {
   const [search, setSearch] = useState('')
 
   const filtered = frames.filter((f) =>
@@ -43,24 +44,33 @@ export function FigmaFrameViewer({ frames, onSelectFrame, selectedFrameId }: Pro
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[460px] overflow-y-auto">
         {filtered.map((frame) => (
-          <motion.button
+          <motion.label
             key={frame.id}
             initial={{ opacity: 0, y: 5 }}
             animate={{ opacity: 1, y: 0 }}
-            onClick={() => onSelectFrame?.(frame)}
-            className={`text-left rounded-xl border p-3 transition-all duration-200 hover:border-indigo-500/50 ${
-              selectedFrameId === frame.id
+            className={`block text-left rounded-xl border p-3 transition-all duration-200 hover:border-indigo-500/50 cursor-pointer ${
+              selectedFrameIds.includes(frame.id) || selectedFrameId === frame.id
                 ? 'border-indigo-500 bg-indigo-500/10'
                 : 'border-white/10 bg-white/5'
             }`}
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
+              <div className="flex min-w-0 items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={selectedFrameIds.includes(frame.id) || selectedFrameId === frame.id}
+                  onChange={() => onSelectFrame?.(frame)}
+                  onClick={(event) => event.stopPropagation()}
+                  aria-label={`Select ${frame.name} for code generation`}
+                  className="mt-1 accent-indigo-400"
+                />
+                <div className="min-w-0">
                 <div className="text-sm font-medium truncate">{frame.name}</div>
                 <div className="text-[10px] text-muted-foreground mt-0.5">
                   {frame.width && frame.height
                     ? `${Math.round(frame.width)} × ${Math.round(frame.height)}`
                     : 'Unknown size'}
+                </div>
                 </div>
               </div>
               <div className="text-[10px] text-muted-foreground shrink-0">
@@ -76,7 +86,7 @@ export function FigmaFrameViewer({ frames, onSelectFrame, selectedFrameId }: Pro
                 <span className="text-[10px] text-muted-foreground">{frame.backgroundColor}</span>
               </div>
             )}
-          </motion.button>
+          </motion.label>
         ))}
       </div>
 

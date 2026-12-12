@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, useScroll, useSpring, AnimatePresence } from 'framer-motion'
 import { CodePreview } from '../components/codegen/CodePreview'
@@ -6,13 +6,16 @@ import { CodeGenerationToolbar } from '../components/codegen/CodeGenerationToolb
 import {
   generateCode,
   getGenerationHistory,
-  regenerateCode,
+  proposeCodeChanges,
+  saveGeneration,
   downloadGenerationZip,
   downloadGenerationTar,
   saveBlobAsFile,
   createGenerationStream,
 } from '../api/codeGeneration'
-import type { FileOutput, GenerationVersion, StreamEvent } from '../api/codeGeneration'
+import { getFigmaProjectDetail, getFigmaProjectLayerTree, renderFigmaImages, selectFigmaFrame } from '../api/figma'
+import type { ColorDetail, FigmaLayerNode, FrameDetail, ComponentDetail, ImageDetail, TypographyDetail } from '../api/figma'
+import type { CodeProposalResponse, FileOutput, GenerationVersion, StreamEvent } from '../api/codeGeneration'
 import PageTransition from '../components/ui/PageTransition'
 import AILoadingState from '../components/ui/AILoadingState'
 import { Button } from '../components/ui/Button'
@@ -22,6 +25,20 @@ export default function CodeGenerationPage() {
   const navigate = useNavigate()
 
   const [files, setFiles] = useState<FileOutput[]>([])
+  const [aiProposal, setAiProposal] = useState<CodeProposalResponse | null>(null)
+  const [acceptedAiSnapshot, setAcceptedAiSnapshot] = useState<{ files: FileOutput[]; versionId?: string } | null>(null)
+  const [figmaFrames, setFigmaFrames] = useState<FrameDetail[]>([])
+  const [figmaComponents, setFigmaComponents] = useState<ComponentDetail[]>([])
+  const [figmaLayerTree, setFigmaLayerTree] = useState<FigmaLayerNode[]>([])
+  const [figmaAssets, setFigmaAssets] = useState<ImageDetail[]>([])
+  const [figmaColors, setFigmaColors] = useState<ColorDetail[]>([])
+  const [figmaTypography, setFigmaTypography] = useState<TypographyDetail[]>([])
+  const [renderedAssets, setRenderedAssets] = useState<Record<string, string>>({})
+  const [figmaFileKey, setFigmaFileKey] = useState('')
+  const [projectName, setProjectName] = useState('Code workspace')
+  const [originalFrameUrl, setOriginalFrameUrl] = useState<string | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
+  const [showTools, setShowTools] = useState(false)
   const [versions, setVersions] = useState<GenerationVersion[]>([])
   const [currentVersionId, setCurrentVersionId] = useState<string | undefined>()
   const [isGenerating, setIsGenerating] = useState(false)
@@ -31,7 +48,11 @@ export default function CodeGenerationPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('ai-prompt')
   const [searchParams] = useSearchParams()
-  const selectedFrameId = searchParams.get('frame_id')
+  const selectedFrameIds = useMemo(() => searchParams.get('frame_ids')?.split(',').filter(Boolean)
+    ?? (searchParams.get('frame_id') ? [searchParams.get('frame_id')!] : []), [searchParams])
+  const selectedFrameId = selectedFrameIds[0] ?? null
+  const shouldAutoGenerate = searchParams.get('generate') === '1'
+  const autoGenerationStarted = useRef(false)
 
   // Streaming & Terminal state
   const [streamingLogs, setStreamingLogs] = useState<string[]>([])
@@ -62,6 +83,40 @@ export default function CodeGenerationPage() {
   }, [projectId])
 
   useEffect(() => {
+    if (!projectId) return
+    let active = true
+    getFigmaProjectDetail(projectId).then((detail) => {
+      if (!active) return
+      setFigmaFrames(detail.frames || [])
+      setFigmaComponents(detail.components || [])
+      setFigmaAssets(detail.images || [])
+      setFigmaColors(detail.colors || [])
+      setFigmaTypography(detail.typography || [])
+      setFigmaFileKey(detail.figma_file_key)
+      setProjectName(detail.project_name)
+    }).catch(() => {
+      if (active) setStreamingLogs((logs) => [...logs, 'Figma layer metadata could not be loaded.'])
+    })
+    getFigmaProjectLayerTree(projectId).then((result) => {
+      if (active) setFigmaLayerTree(result.layers || [])
+    }).catch(() => undefined)
+    return () => { active = false }
+  }, [projectId])
+
+  useEffect(() => {
+    if (!selectedFrameId || !figmaFileKey) {
+      setOriginalFrameUrl(null)
+      return
+    }
+    let active = true
+    setOriginalFrameUrl(null)
+    renderFigmaImages(figmaFileKey, [selectedFrameId], 1, 'png')
+      .then((result) => { if (active) setOriginalFrameUrl(result.images[selectedFrameId] ?? null) })
+      .catch(() => { if (active) setOriginalFrameUrl(null) })
+    return () => { active = false }
+  }, [figmaFileKey, selectedFrameId])
+
+  useEffect(() => {
     if (projectId) {
       setIsLoading(true)
       loadVersions().finally(() => setIsLoading(false))
@@ -82,6 +137,7 @@ export default function CodeGenerationPage() {
       return
     }
     setIsGenerating(true)
+    setAcceptedAiSnapshot(null)
     setError(null)
     setIsStreaming(true)
     setShowTerminal(true)
@@ -93,7 +149,7 @@ export default function CodeGenerationPage() {
       const controller = createGenerationStream(
         {
           project_id: projectId,
-          frame_ids: selectedFrameId ? [selectedFrameId] : [],
+          frame_ids: selectedFrameIds,
           framework: 'react',
           typescript: true,
           tailwind: true,
@@ -125,28 +181,32 @@ export default function CodeGenerationPage() {
             }
           }
           if (event.type === 'error') {
-            // Gracefully handle without breaking UI
             const errStr = typeof event.data === 'object' ? event.data?.message : event.data
             setStreamingLogs((prev) => [...prev, `[Stream Warning] ${errStr || 'Fallback to verified AST engine...'}`])
-            // Fallback to standard generation endpoint
+            // The standard endpoint returns a saved generation ID and is the
+            // reliable fallback when streaming is unavailable.
             generateCode({
               project_id: projectId,
-              frame_ids: selectedFrameId ? [selectedFrameId] : [],
+              frame_ids: selectedFrameIds,
               framework: 'react',
               typescript: true,
               tailwind: true,
               optimization_level: 'standard',
-            }).then((res) => {
+            }).then(async (res) => {
               if (res.files && res.files.length > 0) {
                 setFiles(res.files)
                 setCurrentVersionId(res.generation_id)
-                loadVersions()
+                await loadVersions()
               }
+              setIsStreaming(false)
+              setIsGenerating(false)
             }).catch((fallbackError: any) => {
               setError(fallbackError?.message || 'Code generation failed. Please try again.')
+              setIsStreaming(false)
+              setIsGenerating(false)
             })
           }
-          if (event.type === 'done' || event.done) {
+          if (event.type === 'done') {
             setIsStreaming(false)
             loadVersions().finally(() => setIsGenerating(false))
           }
@@ -158,7 +218,13 @@ export default function CodeGenerationPage() {
       setIsStreaming(false)
       setIsGenerating(false)
     }
-  }, [projectId, selectedFrameId, loadVersions])
+  }, [projectId, selectedFrameIds, loadVersions])
+
+  useEffect(() => {
+    if (isLoading || !shouldAutoGenerate || versions.length > 0 || autoGenerationStarted.current) return
+    autoGenerationStarted.current = true
+    void handleGenerate()
+  }, [handleGenerate, isLoading, shouldAutoGenerate, versions.length])
 
   const handlePromptRefine = useCallback(async (promptText: string) => {
     if (!projectId || !currentVersionId) {
@@ -170,22 +236,20 @@ export default function CodeGenerationPage() {
     setShowTerminal(true)
     setStreamingLogs((prev) => [...prev, `[AI Refine] Applying custom prompt: "${promptText}"`])
     try {
-      const result = await regenerateCode({
+      const result = await proposeCodeChanges({
         generation_id: currentVersionId,
         improvement_type: 'custom',
         framework: 'react',
         prompt: promptText,
       })
-      setFiles(result.files || [])
-      setCurrentVersionId(result.generation_id)
-      setStreamingLogs((prev) => [...prev, '[AI Refine] Applied your instruction to the project files.'])
-      await loadVersions()
+      setAiProposal(result)
+      setStreamingLogs((prev) => [...prev, '[AI Refine] Proposal is ready for review.'])
     } catch (e: any) {
       setError(e?.message || 'Failed to apply prompt refinement')
     } finally {
       setIsOptimizing(false)
     }
-  }, [projectId, currentVersionId, loadVersions])
+  }, [projectId, currentVersionId])
 
   const handleOptimize = useCallback(async (type: string) => {
     if (!projectId || !currentVersionId) return
@@ -194,20 +258,52 @@ export default function CodeGenerationPage() {
     setShowTerminal(true)
     setStreamingLogs((prev) => [...prev, `[Optimize] Running optimization: ${type}`])
     try {
-      const result = await regenerateCode({
+      const result = await proposeCodeChanges({
         generation_id: currentVersionId,
         improvement_type: type as any,
         framework: 'react',
       })
-      setFiles(result.files || [])
-      setCurrentVersionId(result.generation_id)
-      await loadVersions()
+      setAiProposal(result)
+      setStreamingLogs((prev) => [...prev, `[Optimize] ${type} proposal is ready for review.`])
     } catch (e: any) {
       setError(e?.message || 'Failed to optimize code')
     } finally {
       setIsOptimizing(false)
     }
-  }, [projectId, currentVersionId, loadVersions])
+  }, [projectId, currentVersionId])
+
+  const acceptAiProposal = useCallback(async () => {
+    if (!aiProposal || !currentVersionId || !projectId) return
+    setIsSaving(true)
+    setError(null)
+    try {
+      const saved = await saveGeneration(currentVersionId, aiProposal.files)
+      setAcceptedAiSnapshot({ files, versionId: currentVersionId })
+      setFiles(saved.files)
+      setCurrentVersionId(saved.generation_id)
+      setStreamingLogs((logs) => [...logs, '[AI Review] Accepted the proposed project changes.'])
+      setAiProposal(null)
+      const history = await getGenerationHistory(projectId)
+      setVersions(history.versions || [])
+    } catch (e: any) {
+      setError(e?.message || 'Failed to save the accepted AI changes')
+    } finally {
+      setIsSaving(false)
+    }
+  }, [aiProposal, currentVersionId, files, projectId])
+
+  const undoAiAcceptance = useCallback(() => {
+    if (!acceptedAiSnapshot) return
+    setFiles(acceptedAiSnapshot.files)
+    setCurrentVersionId(acceptedAiSnapshot.versionId)
+    setStreamingLogs((logs) => [...logs, '[AI Review] Restored the files from before the accepted proposal.'])
+    setAcceptedAiSnapshot(null)
+  }, [acceptedAiSnapshot])
+
+  const rejectAiProposal = useCallback(() => {
+    setStreamingLogs((logs) => [...logs, '[AI Review] Rejected the proposed project changes.'])
+    setAiProposal(null)
+  }, [])
 
   const handleExport = useCallback(async (format: 'zip' | 'tar') => {
     if (!currentVersionId) return
@@ -227,6 +323,37 @@ export default function CodeGenerationPage() {
     }
   }, [currentVersionId])
 
+  const handleSaveFiles = useCallback(async (nextFiles: FileOutput[]) => {
+    if (!currentVersionId) {
+      setError('Generate a project version before saving editor changes.')
+      return
+    }
+    setIsSaving(true)
+    setAcceptedAiSnapshot(null)
+    setError(null)
+    try {
+      const saved = await saveGeneration(currentVersionId, nextFiles)
+      setCurrentVersionId(saved.generation_id)
+      setFiles(saved.files)
+      await loadVersions()
+      setStreamingLogs((logs) => [...logs, 'Editor changes saved as a new project version.'])
+    } catch (e: any) {
+      setError(e?.message || 'Failed to save editor changes')
+    } finally {
+      setIsSaving(false)
+    }
+  }, [currentVersionId, loadVersions])
+
+  const handleRenderAsset = useCallback(async (assetId: string) => {
+    if (!figmaFileKey) return
+    try {
+      const result = await renderFigmaImages(figmaFileKey, [assetId], 1, 'png')
+      if (result.images[assetId]) setRenderedAssets((current) => ({ ...current, [assetId]: result.images[assetId] }))
+    } catch (e: any) {
+      setError(e?.message || 'Failed to render Figma asset')
+    }
+  }, [figmaFileKey])
+
   if (isLoading) {
     return (
       <div className="min-h-[70vh] flex items-center justify-center bg-[#070912]">
@@ -239,11 +366,11 @@ export default function CodeGenerationPage() {
 
   return (
     <PageTransition>
-      <div className="flex flex-col h-[calc(100vh-4rem)] bg-[#070912] text-slate-200 overflow-hidden relative">
+        <div className="flex flex-col h-[calc(100dvh-4rem)] sm:h-[calc(100dvh-5rem)] bg-[#070912] text-slate-200 overflow-hidden relative">
         {/* Scroll-Driven Top Ambient Indicator */}
         <motion.div
           style={{ scaleX, transformOrigin: '0%' }}
-          className="h-[2px] bg-gradient-to-r from-indigo-500 via-cyan-400 to-emerald-400 z-50 fixed top-16 left-0 right-0 shadow-[0_0_10px_rgba(34,211,238,0.5)]"
+          className="h-[2px] bg-gradient-to-r from-indigo-500 via-cyan-400 to-emerald-400 z-50 fixed top-16 sm:top-20 left-0 right-0 shadow-[0_0_10px_rgba(34,211,238,0.5)]"
         />
 
         {/* Cockpit Command Header */}
@@ -262,7 +389,7 @@ export default function CodeGenerationPage() {
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-cyan-400 animate-pulse" />
               <h1 className="text-xs font-mono font-bold text-white tracking-wider uppercase">
-                AI Studio
+                {projectName}
               </h1>
             </div>
 
@@ -273,15 +400,21 @@ export default function CodeGenerationPage() {
             )}
 
             <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-mono text-slate-400">
-              <span className="text-indigo-400 font-semibold">Gemini 2.5 Flash</span>
-              <span>•</span>
-              <span className="text-cyan-300">React 18 + TS</span>
-              <span>•</span>
-              <span className="text-emerald-400">Tailwind 3.4</span>
+                <span className="text-indigo-300 font-semibold">Generated files</span>
+                <span>•</span>
+                <span className="text-cyan-300">React + TypeScript</span>
+                <span>•</span>
+                <span className="text-emerald-400">Tailwind</span>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <button onClick={() => setShowTools((visible) => !visible)} className={`px-2.5 py-1 text-xs font-mono rounded-lg border transition-all ${showTools ? 'bg-[#b4d265]/15 text-[#c3db87] border-[#77846a]' : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'}`} title="Show AI refinement, optimization and project history">
+              {showTools ? 'Hide tools' : 'AI & history'}
+            </button>
+            <Button onClick={() => void handleExport('zip')} disabled={!currentVersionId || isExporting} size="sm" variant="outline">
+              {isExporting ? 'Exporting…' : 'Export ZIP'}
+            </Button>
             <button
               onClick={() => setShowTerminal(!showTerminal)}
               className={`px-2.5 py-1 text-xs font-mono rounded-lg border transition-all flex items-center gap-1.5 ${
@@ -304,10 +437,10 @@ export default function CodeGenerationPage() {
               {isGenerating ? (
                 <span className="flex items-center gap-1.5">
                   <span className="h-3 w-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  Synthesizing...
+                  Generating...
                 </span>
               ) : (
-                '⚡ Synthesize Code'
+                'Generate code'
               )}
             </Button>
           </div>
@@ -362,14 +495,18 @@ export default function CodeGenerationPage() {
 
         {/* Main Workspace Stage */}
         <div ref={scrollContainerRef} className="flex flex-1 overflow-hidden relative">
-          <CodeGenerationToolbar
+          {showTools && <CodeGenerationToolbar
             versions={versions}
             currentVersionId={currentVersionId}
             onSelectVersion={(v) => {
+              setAcceptedAiSnapshot(null)
+              setAiProposal(null)
               setCurrentVersionId(v.id)
               setFiles(v.files || [])
             }}
             onRestoreVersion={(v) => {
+              setAcceptedAiSnapshot(null)
+              setAiProposal(null)
               setCurrentVersionId(v.id)
               setFiles(v.files || [])
             }}
@@ -384,29 +521,44 @@ export default function CodeGenerationPage() {
             activeTab={activeTab}
             onTabChange={setActiveTab}
             disabled={isGenerating}
-          />
+          />}
 
           <div className="flex-1 flex flex-col overflow-hidden">
-            {files.length > 0 ? (
-              <CodePreview
-                files={files}
-                onRefresh={handleGenerate}
-                refreshing={isGenerating}
-              />
-            ) : (
-              <div className="flex-1 overflow-y-auto p-8 flex flex-col items-center justify-center text-center">
-                <div className="max-w-md">
-                  <p className="text-xs uppercase tracking-[.16em] text-muted-foreground">Code workspace</p>
-                  <h2 className="mt-3 font-display text-2xl font-semibold text-foreground">No code generated yet</h2>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                    Generate React files from this imported Figma project. Your generated files and versions will appear here.
-                  </p>
-                  <Button onClick={handleGenerate} disabled={isGenerating} className="mt-6">
-                    {isGenerating ? 'Generating…' : 'Generate from this project'}
-                  </Button>
-                </div>
-              </div>
-            )}
+            <CodePreview
+              files={files}
+              projectVersionId={currentVersionId}
+              onFilesChange={(nextFiles) => { setAcceptedAiSnapshot(null); setFiles(nextFiles as FileOutput[]) }}
+              onSave={(nextFiles) => void handleSaveFiles(nextFiles as FileOutput[])}
+              saving={isSaving}
+              aiProposal={aiProposal?.files}
+              onAcceptAI={acceptAiProposal}
+              onRejectAI={rejectAiProposal}
+              onUndoAI={undoAiAcceptance}
+              aiUndoAvailable={Boolean(acceptedAiSnapshot)}
+              onAskAI={(prompt, filePath, problems) => {
+                const context = [filePath ? `Focus file: ${filePath}` : '', problems?.length ? `Current editor diagnostics:\n${problems.join('\n')}` : '', `User request: ${prompt}`].filter(Boolean).join('\n\n')
+                void handlePromptRefine(context)
+              }}
+              onRefresh={handleGenerate}
+              refreshing={isGenerating}
+              frames={figmaFrames}
+              components={figmaComponents}
+              layerTree={figmaLayerTree}
+              assets={figmaAssets}
+              colorTokens={figmaColors}
+              typographyTokens={figmaTypography}
+              renderedAssets={renderedAssets}
+              onRenderAsset={(assetId) => void handleRenderAsset(assetId)}
+              originalFrameUrl={originalFrameUrl}
+              selectedFrameId={selectedFrameId}
+              onSelectFrame={async (frameId) => {
+                await selectFigmaFrame(projectId!, frameId).catch(() => undefined)
+                const params = new URLSearchParams(searchParams)
+                params.set('frame_id', frameId)
+                params.delete('frame_ids')
+                navigate({ search: params.toString() }, { replace: true })
+              }}
+            />
           </div>
         </div>
       </div>

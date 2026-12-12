@@ -203,12 +203,13 @@ async def generate_code(
         user_prompt=prompt.user_prompt,
     )
 
-    if not llm_result.success:
-        logger.warning(f"LLM generation failed: {llm_result.error}. Falling back to template generation.")
+    if not llm_result.success or not llm_result.files:
+        reason = llm_result.error or 'The AI response did not contain any parseable project files.'
+        logger.warning(f"LLM generation failed: {reason}. Falling back to template generation.")
         return await _fallback_generate(components, framework, use_typescript, use_tailwind)
 
     files = llm_result.files
-    files = _validate_generated_files(files, framework)
+    files = _validate_generated_files(files, framework, components)
     folder_structure = _build_folder_structure(files)
 
     comp_types = Counter(c.get('type', 'unknown') for c in components)
@@ -324,7 +325,7 @@ async def generate_code_streaming(
     )
 
     files = _parse_file_output(full_text)
-    files = _validate_generated_files(files, framework)
+    files = _validate_generated_files(files, framework, components)
     folder_structure = _build_folder_structure(files)
 
     yield StreamEvent(
@@ -349,7 +350,11 @@ async def generate_code_streaming(
 
 # ─── File Validation & Fixing ──────────────────────────────────────
 
-def _validate_generated_files(files: List[Dict[str, str]], framework: str) -> List[Dict[str, str]]:
+def _validate_generated_files(
+    files: List[Dict[str, str]],
+    framework: str,
+    components: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, str]]:
     """
     Validate and fix generated files to ensure they form a runnable project.
     Adds missing essential files if the LLM didn't generate them.
@@ -357,26 +362,31 @@ def _validate_generated_files(files: List[Dict[str, str]], framework: str) -> Li
     existing_paths = {f.get("path", "") for f in files}
     validated = list(files)
 
-    if "index.html" not in existing_paths:
-        validated.append({"path": "index.html", "content": _generate_index_html()})
-    if "package.json" not in existing_paths:
-        validated.append({"path": "package.json", "content": _generate_package_json()})
-    if framework == "react" and "vite.config.ts" not in existing_paths:
-        validated.append({"path": "vite.config.ts", "content": _generate_vite_config()})
-    if framework == "react" and "tsconfig.json" not in existing_paths:
-        validated.append({"path": "tsconfig.json", "content": _generate_tsconfig()})
+    def ensure_file(path: str, content: str) -> None:
+        if path not in existing_paths:
+            validated.append({"path": path, "content": content})
+            existing_paths.add(path)
+
+    ensure_file("index.html", _generate_index_html())
+    ensure_file("package.json", _generate_package_json())
+    if framework == "react":
+        ensure_file("vite.config.ts", _generate_vite_config())
+        ensure_file("tsconfig.json", _generate_tsconfig())
+        ensure_file("src/App.tsx", _generate_app_tsx())
+        ensure_file("src/main.tsx", _generate_main_tsx())
+        ensure_file("src/contexts/ThemeContext.tsx", _generate_theme_context())
+        ensure_file("src/layouts/RootLayout.tsx", _generate_root_layout())
+        ensure_file("src/pages/HomePage.tsx", _generate_home_page(components or []))
+        ensure_file("src/pages/NotFoundPage.tsx", _generate_not_found())
+        ensure_file("src/styles/globals.css", _generate_globals_css())
 
     has_tailwind = any("tailwind" in f.get("content", "").lower() for f in files)
     if has_tailwind:
-        if "postcss.config.js" not in existing_paths:
-            validated.append({"path": "postcss.config.js", "content": _generate_postcss_config()})
+        ensure_file("postcss.config.js", _generate_postcss_config())
         if "tailwind.config.js" not in existing_paths and "tailwind.config.ts" not in existing_paths:
-            validated.append({"path": "tailwind.config.js", "content": _generate_tailwind_config()})
+            ensure_file("tailwind.config.js", _generate_tailwind_config())
 
-    if "src/main.tsx" not in existing_paths and "src/App.tsx" in existing_paths:
-        validated.append({"path": "src/main.tsx", "content": _generate_main_tsx()})
-    if "README.md" not in existing_paths:
-        validated.append({"path": "README.md", "content": _generate_readme()})
+    ensure_file("README.md", _generate_readme())
 
     seen: Dict[str, int] = {}
     deduped: List[Dict[str, str]] = []

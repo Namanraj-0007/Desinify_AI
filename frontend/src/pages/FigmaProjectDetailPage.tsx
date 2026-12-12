@@ -22,7 +22,7 @@ export default function FigmaProjectDetailPage() {
   const [detail, setDetail] = useState<FigmaProjectDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null)
+  const [selectedFrameIds, setSelectedFrameIds] = useState<string[]>([])
   const [renderedUrls, setRenderedUrls] = useState<Record<string, string>>({})
   const [rendering, setRendering] = useState(false)
 
@@ -37,7 +37,9 @@ export default function FigmaProjectDetailPage() {
 
   async function handleSelectFrame(frame: FrameDetail) {
     if (!projectId) return
-    setSelectedFrameId(frame.id)
+    setSelectedFrameIds((current) => current.includes(frame.id)
+      ? current.filter((id) => id !== frame.id)
+      : [...current, frame.id])
     try {
       await selectFigmaFrame(projectId, frame.id)
     } catch (e) {
@@ -179,7 +181,7 @@ export default function FigmaProjectDetailPage() {
                   className="w-full"
                   onClick={() => navigate(
                     '/dashboard/figma/' + projectId + '/codegen' +
-                    (selectedFrameId ? `?frame_id=${selectedFrameId}` : '')
+                    (selectedFrameIds.length ? `?frame_ids=${encodeURIComponent(selectedFrameIds.join(','))}&generate=1` : '?generate=1')
                   )}
                 >
                   Generate Code
@@ -224,7 +226,7 @@ export default function FigmaProjectDetailPage() {
               typography={detail.typography}
               stats={detail.stats}
               onSelectFrame={handleSelectFrame}
-              selectedFrameId={selectedFrameId}
+              selectedFrameIds={selectedFrameIds}
               onRenderImage={handleRenderImage}
               renderedUrls={renderedUrls}
             />

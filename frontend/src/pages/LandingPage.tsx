@@ -4,11 +4,16 @@ import PageTransition from '../components/ui/PageTransition'
 
 function StudioPreview() {
   return (
-    <div className="studio-preview" aria-label="Illustration of a Figma design being translated into React code">
+    <div className="studio-scene" aria-label="Illustration of a Figma design being translated into React code">
+      <div className="scene-glow" aria-hidden="true" />
+      <div className="scene-orbit scene-orbit-one" aria-hidden="true" />
+      <div className="scene-orbit scene-orbit-two" aria-hidden="true" />
+      <div className="scene-float scene-float-top" aria-hidden="true"><span className="scene-float-dot" /> SOURCE FRAME <b>04</b></div>
+      <div className="studio-preview">
       <div className="preview-topbar">
         <span className="preview-mark">D<span>.</span></span>
         <span className="preview-file">Untitled / checkout flow</span>
-        <span className="preview-state"><i /> Ready to inspect</span>
+        <span className="preview-state"><i /> Design preview</span>
       </div>
       <div className="preview-body">
         <div className="preview-rail"><span>⌂</span><span>▦</span><span>◌</span></div>
@@ -36,6 +41,8 @@ function StudioPreview() {
           <div className="code-note"><Braces size={14} /> Structure, styles, and assets in one pass</div>
         </div>
       </div>
+      </div>
+      <div className="scene-float scene-float-bottom" aria-hidden="true"><span>↗</span> CODE VIEW <b>React / TSX</b></div>
     </div>
   )
 }
@@ -46,14 +53,14 @@ export default function LandingPage() {
       <div className="landing-shell">
         <section className="landing-hero">
           <div className="hero-copy">
-            <div className="eyebrow"><span className="eyebrow-rule" /> FIGMA IN, REACT OUT</div>
-            <h1>Design files,<br /><em>meet real code.</em></h1>
-            <p>Turn Figma projects into a clear starting point for production React. Bring over the frames, styles, and components your team already made.</p>
+            <div className="eyebrow"><span className="eyebrow-rule" /> THE DESIGN HANDOFF, REIMAGINED</div>
+            <h1>From canvas<br />to <em>component.</em></h1>
+            <p>Bring a Figma file into your workspace. Explore its structure, choose a frame, and shape the first pass of code around the design.</p>
             <div className="hero-actions">
               <Link to="/signup" className="action-primary">Open your studio <ArrowRight size={16} /></Link>
               <a href="#how-it-works" className="action-secondary">See how it works <ArrowDown size={15} /></a>
             </div>
-            <div className="hero-footnote"><span className="mini-swatch" /> Your Figma token stays yours. Connect it when you’re ready.</div>
+            <div className="hero-footnote"><span className="mini-swatch" /> Your file stays in your workflow. Connect Figma when you’re ready.</div>
           </div>
           <StudioPreview />
           <div className="hero-index"><span>01</span><span className="index-line" /><span>DESIGN TO DEVELOPMENT</span></div>

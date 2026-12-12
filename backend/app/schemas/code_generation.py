@@ -62,6 +62,18 @@ class GeneratedCodeResponse(BaseModel):
         from_attributes = True
 
 
+class CodeProposalResponse(BaseModel):
+    project_id: str
+    framework: str
+    typescript: bool = True
+    tailwind: bool = True
+    files: List[FileOutput] = Field(default_factory=list)
+    folder_structure: List[str] = Field(default_factory=list)
+    stats: VersionStats = Field(default_factory=VersionStats)
+    frame_ids: List[str] = Field(default_factory=list)
+    created_at: str = ""
+
+
 class OptimizeCodeRequest(BaseModel):
     generation_id: str
     improvement_type: Literal["structure", "accessibility", "responsiveness", "tailwind", "naming", "custom"] = "structure"
@@ -75,6 +87,14 @@ class OptimizeCodeRequest(BaseModel):
 class ExportRequest(BaseModel):
     generation_id: str
     format: Literal["zip", "tar", "html"] = "zip"
+
+    class Config:
+        from_attributes = True
+
+
+class SaveGenerationRequest(BaseModel):
+    generation_id: str
+    files: List[FileOutput] = Field(min_length=1, max_length=300)
 
     class Config:
         from_attributes = True

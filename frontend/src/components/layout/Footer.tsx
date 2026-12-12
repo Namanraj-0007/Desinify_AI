@@ -44,7 +44,7 @@ export default function Footer() {
               <BrandLogo size={34} showBadge={false} />
             </div>
             <p className="text-sm text-muted-foreground leading-relaxed max-w-xs">
-              Convert UI screenshots into production-ready React components powered by AI. Ship faster with Designify AI.
+              Import Figma files, inspect the design system, generate code, and refine it in one workspace.
             </p>
 
             {/* Project & Creator Badge */}

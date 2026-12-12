@@ -86,7 +86,7 @@ class Settings(BaseSettings):
 
     # AI / LLM Provider
     gemini_api_key: str = ''
-    gemini_model: str = 'gemini-2.0-flash-exp'
+    gemini_model: str = 'gemini-flash-latest'
     openai_api_key: str = ''
     openai_model: str = 'gpt-4o'
 

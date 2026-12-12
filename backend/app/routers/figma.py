@@ -275,6 +275,56 @@ async def get_project_frames(
     return [FrameDetail(**f) for f in frames_data]
 
 
+@router.get('/projects/{project_id}/tree')
+async def get_project_layer_tree(
+    project_id: str,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Return a bounded, compact hierarchy from the imported Figma document."""
+    try:
+        doc = await figma_projects.find_one(
+            {'_id': ObjectId(project_id), 'user_id': user_id},
+            {'parsed.component_tree': 1},
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail='Project not found') from exc
+    if not doc:
+        raise HTTPException(status_code=404, detail='Project not found')
+
+    root = (doc.get('parsed') or {}).get('component_tree') or {}
+    remaining = 15000
+
+    def compact(node: Dict[str, Any], depth: int = 0) -> Dict[str, Any]:
+        nonlocal remaining
+        remaining -= 1
+        raw_children = node.get('children') if depth < 80 else []
+        children = []
+        for child in raw_children or []:
+            if remaining <= 0:
+                break
+            if isinstance(child, dict):
+                children.append(compact(child, depth + 1))
+        bounds = node.get('absolute_bounding_box') or {}
+        return {
+            'id': str(node.get('id') or ''),
+            'name': str(node.get('name') or 'Unnamed layer'),
+            'type': str(node.get('type') or 'UNKNOWN'),
+            'children_count': len(raw_children or []),
+            'children': children,
+            'width': bounds.get('width'),
+            'height': bounds.get('height'),
+            'truncated': bool(raw_children and len(children) < len(raw_children)),
+        }
+
+    layers = []
+    for child in root.get('children', []):
+        if remaining <= 0:
+            break
+        if isinstance(child, dict):
+            layers.append(compact(child))
+    return {'layers': layers, 'truncated': remaining <= 0}
+
+
 @router.get('/projects/{project_id}/frames/{frame_id}', response_model=FrameDetail)
 async def get_single_frame(
     project_id: str,

@@ -5,10 +5,11 @@ import { Badge } from '../ui/Badge'
 type Props = {
   project: FigmaProjectSummary
   onClick?: () => void
+  onGenerate?: () => void
   onDelete?: () => void
 }
 
-export function FigmaProjectCard({ project, onClick, onDelete }: Props) {
+export function FigmaProjectCard({ project, onClick, onGenerate, onDelete }: Props) {
   const s = project.stats || {}
   const totalElements =
     (s.total_frames || 0) +
@@ -16,15 +17,13 @@ export function FigmaProjectCard({ project, onClick, onDelete }: Props) {
     (s.total_images || 0)
 
   return (
-    <motion.button
-      type="button"
+    <motion.article
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      onClick={onClick}
-      className="text-left w-full rounded-2xl border border-white/10 bg-white/5 p-4 hover:border-indigo-500/40 hover:-translate-y-0.5 transition-all duration-200 group"
+      className="text-left w-full rounded-2xl border border-white/10 bg-white/5 p-4 hover:border-indigo-500/40 transition-all duration-200 group"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
+        <button type="button" onClick={onClick} className="min-w-0 flex-1 text-left">
           <div className="flex items-center gap-2">
             <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-indigo-500/20 to-fuchsia-500/20 flex items-center justify-center shrink-0">
               <span className="text-sm">🎨</span>
@@ -38,10 +37,11 @@ export function FigmaProjectCard({ project, onClick, onDelete }: Props) {
               </div>
             </div>
           </div>
-        </div>
+        </button>
         {onDelete && (
           <button
             type="button"
+            aria-label={`Delete ${project.project_name}`}
             onClick={(e) => {
               e.stopPropagation()
               onDelete()
@@ -53,6 +53,13 @@ export function FigmaProjectCard({ project, onClick, onDelete }: Props) {
             </svg>
           </button>
         )}
+      </div>
+
+      <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/10 pt-3">
+        <span className="text-xs text-muted-foreground">Open this file to choose a frame.</span>
+        <button type="button" onClick={onGenerate} className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          Generate code <span aria-hidden="true">→</span>
+        </button>
       </div>
 
       <div className="mt-3 flex flex-wrap gap-1.5">
@@ -82,7 +89,7 @@ export function FigmaProjectCard({ project, onClick, onDelete }: Props) {
           </Badge>
         )}
       </div>
-    </motion.button>
+    </motion.article>
   )
 }
 
