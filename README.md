@@ -1,10 +1,14 @@
 # Desinify AI
 
 <div align="center">
+  <img src="docs/media/readme-cover.svg" alt="Desinify AI — design in, code out. A visual handoff from Figma to React." width="100%" />
+</div>
 
-### From Figma canvas to a React starting point.
+<div align="center">
 
-Bring a Figma file into your workspace, inspect its frames and design details, then generate React code you can review, refine, and export.
+### A considered first step from design to code.
+
+Bring Figma into your workspace. Explore the structure. Generate a React starting point you can make your own.
 
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=111827)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -12,25 +16,34 @@ Bring a Figma file into your workspace, inspect its frames and design details, t
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 
-[Explore the screenshots](#screenshots) · [Watch the walkthrough](#workflow-walkthrough) · [Run locally](#run-locally) · [Read the API docs](#api)
+<br />
+
+[**Explore the product ↓**](#inside-the-workspace) &nbsp; · &nbsp; [**Watch the walkthrough ▶**](#workflow-walkthrough) &nbsp; · &nbsp; [**Run it locally ⚙**](#run-locally)
 
 </div>
 
 ---
 
-## What it does
+## Inside the workspace
 
-Desinify AI helps move the first pass of a design handoff into code. Connect a Figma personal access token, import a file, inspect its design details, and generate a React implementation to continue working on.
+Desinify AI helps move the first pass of a design handoff into code. Connect Figma, inspect the design details, and carry a generated component into your own codebase.
 
-- **Import and inspect Figma files.** Browse frames, components, images, colors, and typography extracted from a file.
-- **Keep work in one place.** Save Figma imports and workspace projects to revisit them later.
-- **Generate and refine code.** Create React output from selected frames, review the files, preview the result, and request code changes.
-- **Export your work.** Download generated projects as ZIP or TAR archives and revisit earlier generations.
-- **Manage access.** Sign in with email and password, Google, or Discord.
+<table>
+  <tr>
+    <td width="50%" valign="top"><h3>⌘ &nbsp; Read the design</h3><p>Bring in a Figma file and explore frames, components, images, colors, and type styles together.</p></td>
+    <td width="50%" valign="top"><h3>▤ &nbsp; Keep the work together</h3><p>Save imports and workspace projects, then return to the frame and tokens when you need them.</p></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><h3>⌁ &nbsp; Start from React</h3><p>Generate code from selected frames, inspect the files, preview the result, and refine the output.</p></td>
+    <td width="50%" valign="top"><h3>⇩ &nbsp; Take it with you</h3><p>Revisit earlier generations and export a project archive as ZIP or TAR.</p></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Email and password sign-in · Google OAuth · Discord OAuth · Gemini or OpenAI generation</sub></p>
 
 The AI service supports Gemini and OpenAI. Gemini is used when a Gemini API key is configured; OpenAI is used when a Gemini key is not configured and an OpenAI key is available.
 
-## Screenshots
+## A look inside
 
 Screens below are captured from the current app in a local browser.
 
@@ -55,13 +68,17 @@ The walkthrough follows the public app journey from the landing page to the gett
   <a href="docs/media/workflow-walkthrough.mp4">Open or download the walkthrough video</a>
 </div>
 
-## How it works
+## The handoff, step by step
 
-1. **Connect Figma.** Save your personal access token in the studio.
-2. **Import a file.** Paste a Figma file URL or key.
-3. **Inspect the design.** Review frames, reusable components, image assets, colors, and text styles.
-4. **Generate a first pass.** Select a frame and generate React code with your configured AI provider.
-5. **Review and export.** Refine the result, preview it, browse generation history, and download an archive.
+<table>
+  <tr>
+    <td align="center"><strong>01 · CONNECT</strong><br /><sub>Save your Figma token</sub></td>
+    <td align="center"><strong>02 · IMPORT</strong><br /><sub>Paste a file URL or key</sub></td>
+    <td align="center"><strong>03 · INSPECT</strong><br /><sub>Browse frames and tokens</sub></td>
+    <td align="center"><strong>04 · GENERATE</strong><br /><sub>Create a React first pass</sub></td>
+    <td align="center"><strong>05 · REFINE</strong><br /><sub>Preview and export</sub></td>
+  </tr>
+</table>
 
 ## Tech stack
 
