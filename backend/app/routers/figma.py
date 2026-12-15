@@ -33,7 +33,7 @@ from app.services.figma_service import (
     fetch_image_render,
     fetch_node_info,
 )
-from app.services.mongo import get_db, get_collection
+from app.services.mongo import get_collection
 
 router = APIRouter(prefix='/figma', tags=['figma'])
 

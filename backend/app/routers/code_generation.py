@@ -33,7 +33,7 @@ from app.services.code_generation_service import (
     export_code,
 )
 from app.services.zip_service import create_project_zip, create_tar_archive, get_zip_filename, get_tar_filename
-from app.services.mongo import get_db, get_collection
+from app.services.mongo import get_collection
 
 logger = logging.getLogger(__name__)
 
